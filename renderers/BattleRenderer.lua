@@ -416,6 +416,57 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme, opts)
     local hpStr = ("%d / %d"):format(curHp, maxHp)
     local hpW = Layout.textWidth(hpStr, "tiny")
     Layout.drawText(hpStr, x + w - 10 - hpW, y + 24, { font = "tiny", color = theme.colors.heading, bold = true })
+  elseif h <= 62 then
+    -- Condensed portrait HUD: party balls sit right of HP numbers, EXP bar hugs the bottom edge.
+    local nameStr = tostring(player.name or player.species or "POKÉMON"):upper()
+    local levelStr = ("Lv.%d"):format(player.level or 1)
+    local rightX = x + w - 12
+    local playerStatus = player.status
+    if playerStatus and playerStatus ~= 0 and playerStatus ~= "" and playerStatus ~= "0" then
+      local statLabel = tostring(playerStatus):upper()
+      local bw = Layout.textWidth(statLabel, "tiny") + 10
+      Layout.drawBadge(rightX - bw, y + 5, statLabel, { kind = "danger", font = "tiny", height = 14, width = bw })
+      rightX = rightX - bw - 4
+    end
+
+    local held = player.heldItem
+    if held and held ~= 0 and held ~= "" and held ~= "0" then
+      local itemLabel = tostring(held):gsub("_", " "):upper()
+      local bw = math.min(56, Layout.textWidth(itemLabel, "tiny") + 10)
+      if rightX - bw > x + 90 then
+        Layout.drawBadge(rightX - bw, y + 5, itemLabel, { kind = "bag", font = "tiny", height = 14, width = bw })
+        rightX = rightX - bw - 4
+      end
+    end
+
+    local lw = Layout.textWidth(levelStr, "tiny")
+    local hasGender = player.gender ~= nil
+    local gw = hasGender and (Layout.textWidth("♂", "tiny") + 3) or 0
+    local nameFont = (w < 170) and "caption" or "button"
+    local maxNameW = math.max(40, rightX - (x + 12) - lw - gw - 8)
+    if Layout.textWidth(nameStr, nameFont) > maxNameW and nameFont == "button" then
+      nameFont = "caption"
+    end
+    local nw = math.min(Layout.textWidth(nameStr, nameFont), maxNameW)
+    Layout.drawText(nameStr, x + 12, y + 5, { font = nameFont, color = theme.colors.heading, bold = true, width = maxNameW })
+    Layout.drawText(levelStr, x + 15 + nw, y + 6, { font = "tiny", color = theme.colors.textDim, bold = true })
+    if hasGender then
+      local male = isMaleGender(player.gender)
+      local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
+      Layout.drawText(male and "♂" or "♀", x + 18 + nw + lw, y + 6, { font = "tiny", color = gColor, bold = true })
+    end
+
+    Layout.drawHealthBar(x + 12, y + 23, w - 24, 6, curHp, maxHp, { radius = 3 })
+
+    local hpStr = ("HP %d/%d"):format(curHp, maxHp)
+    Layout.drawText(hpStr, x + 12, y + 32, { font = "tiny", color = theme.colors.heading, bold = true })
+    BattleRenderer.drawPartyBalls(x + w - 12 - 68, y + 34, player.partyBalls, theme)
+
+    local expRatio = player.expRatio or 0.5
+    Layout.drawProgressBar(x + 12, y + h - 7, w - 24, 3, math.floor(expRatio * 100), 100, {
+      color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
+      radius = 2,
+    })
   else
     -- 2. Battler Header: Name + Level + Gender + Held Item
     local nameStr = tostring(player.name or player.species or "POKÉMON"):upper()
@@ -773,7 +824,7 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
   local bottomLimit = vh - math.max(8, touch.bottom or 0)
   local maxBottom = (frame.cut and frame.viewY and frame.viewH) and (frame.viewY + frame.viewH) or bottomLimit
   local hudH = ctx.isUltraCompact and 52 or 62
-  local playerHudH = ctx.isUltraCompact and 72 or 76
+  local playerHudH = ctx.isPortrait and 54 or (ctx.isUltraCompact and 72 or 76)
   local hudW = math.min(260, math.max(150, math.floor(frame.w * 0.46)))
   local sideRoom = vw - (touch.left or 0) - (touch.right or 0) - 16
   if sideRoom > 80 then hudW = math.min(hudW, sideRoom) end
@@ -829,7 +880,7 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
 
   local playerHudX = frame.x + frame.w - hudW - 8
   playerHudX = math.max((touch.left or 0) + 8, math.min(playerHudX, rightLimit))
-  local playerHudY = deckY - playerHudH - 8
+  local playerHudY = deckY - playerHudH - (ctx.isPortrait and 4 or 8)
   if playerHudY < oppY + hudH + 4 then
     if oppY >= frame.y or (oppY + hudH + 4) <= (deckY - playerHudH) then
       playerHudY = oppY + hudH + 4

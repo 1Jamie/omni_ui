@@ -3048,6 +3048,13 @@ do
     }, 200, 120, 170, 38, t, { compact = true })
     T.eq(okCompactPlayer, true, "Compact double-battle player HUD renders cleanly")
 
+    local okPortraitPlayer = pcall(BattleRenderer.drawPlayerHud, nil, {
+      active = true, name = "ABSOL", species = "ABSOL", level = 7, gender = "M",
+      status = "BRN", heldItem = "SILK_SCARF", hp = 26, maxHp = 26, expRatio = 0.4,
+      partyBalls = { "ok", "empty", "empty", "empty", "empty", "empty" },
+    }, 200, 120, 175, 54, t)
+    T.eq(okPortraitPlayer, true, "Condensed 54px portrait player HUD renders cleanly")
+
     local okCompactMatrix = pcall(BattleRenderer.drawMoveMatrix, 10, 220, 350, 56, {
       selectedMove = 1,
       moves = {
