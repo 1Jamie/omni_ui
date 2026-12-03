@@ -2940,22 +2940,26 @@ do
   -- Doubles HUD placement: portrait, landscape cart, desktop, ultra-narrow stack.
   -- Kept in a nested function so the main chunk stays under LuaJIT's local limit.
   ;(function(BattleRenderer, Layout, geo, land, phoneVp, landVp)
-    local function assertDoublePair(label, anchors, expectStack)
+    local function assertDoublePair(label, anchors)
       local laid = BattleRenderer.layoutDoubleHuds(anchors, { showPlayer2 = true, showEnemy2 = true })
+      T.eq(laid.compactDouble, true, label .. " enables compactDouble")
+      T.eq(laid.hudH <= 32, true, label .. " shrinks foe card height to <= 32")
+      T.eq(laid.playerHudH <= 38, true, label .. " shrinks player card height to <= 38")
       T.eq(laid.player2X ~= nil, true, label .. " exposes player2X")
       T.eq(laid.opp2X ~= nil, true, label .. " exposes opp2X")
+      T.eq(laid.opp2X, laid.oppX, label .. " stacks foe cards vertically in top-left")
+      T.eq(laid.opp2Y > laid.oppY, true, label .. " places opp2 below opp1")
+      T.eq(laid.player2X, laid.playerHudX, label .. " stacks player cards vertically in bottom-right")
+      T.eq(laid.player2Y < laid.playerHudY, true, label .. " places partner above lead")
+      T.eq(laid.oppX >= anchors.left - 0.01, true, label .. " foe stays inside left bound")
+      T.eq(laid.oppX + laid.hudW <= anchors.right + 0.01, true, label .. " foe stays inside right bound")
       T.eq(laid.playerHudX + laid.hudW <= anchors.right + 0.01, true, label .. " lead stays inside right bound")
       T.eq(laid.player2X >= anchors.left - 0.01, true, label .. " partner stays inside left bound")
-      T.eq(laid.playerHudY + laid.playerHudH <= anchors.deckY - 8 + 0.01, true, label .. " lead stays above the command deck")
-      if expectStack then
-        T.eq(laid.player2X, laid.playerHudX, label .. " stacks player cards on the same X")
-        T.eq(laid.player2Y < laid.playerHudY, true, label .. " stacks partner above the lead")
-      else
-        T.eq(laid.player2Y, laid.playerHudY, label .. " keeps player cards on one row")
-        T.eq(laid.player2X + laid.hudW + 12 <= laid.playerHudX + 0.01, true, label .. " partner sits left of lead by gap")
-      end
+      T.eq(laid.playerHudY + laid.playerHudH <= anchors.deckY - 6 + 0.01, true, label .. " lead stays above the command deck")
+
       local singles = BattleRenderer.layoutDoubleHuds(anchors, { showPlayer2 = false, showEnemy2 = false })
       T.eq(singles.player2X, nil, label .. " singles leave player2X nil")
+      T.eq(singles.compactDouble ~= true, true, label .. " singles do not set compactDouble")
       T.eq(singles.hudW, anchors.hudW, label .. " singles keep original hudW")
       T.eq(singles.playerHudX, anchors.playerHudX, label .. " singles keep original playerHudX")
     end
@@ -2967,7 +2971,7 @@ do
       deckY = geo.deckY,
       left = math.max(8, phoneFrame.x + 8),
       right = math.min(390 - 4, phoneFrame.x + phoneFrame.w - 8),
-    }, false)
+    })
 
     local landFrame = Layout.sceneFrame(844, 390, landVp)
     assertDoublePair("Landscape doubles", {
@@ -2976,19 +2980,19 @@ do
       deckY = land.deckY,
       left = math.max(8, landFrame.x + 8),
       right = math.min(844 - 4, landFrame.x + landFrame.w - 8),
-    }, false)
+    })
 
     assertDoublePair("Narrow doubles stack", {
       hudW = 180, hudH = 62, playerHudH = 76,
       oppX = 8, oppY = 8, playerHudX = 100, playerHudY = 200, deckY = 300,
       left = 8, right = 280,
-    }, true)
+    })
 
     assertDoublePair("Desktop doubles", {
       hudW = 220, hudH = 62, playerHudH = 76,
       oppX = 40, oppY = 30, playerHudX = 700, playerHudY = 420, deckY = 520,
       left = 40, right = 920,
-    }, false)
+    })
   end)(BattleRenderer, Layout, geo, land, phoneVp, landVp)
 
   local grown = ModernOverlay.monFromStatGrowth(
@@ -3029,6 +3033,29 @@ do
     T.eq(band.h, 240 - math.floor(240 * 112 / 160), "consoleBand covers the bottom 48/160 of the synced frame")
     package.loaded["src.render.Renderer"] = prevRenderer
     package.loaded["src.core.game3.display"] = prevDisplay
+
+    -- Smoke test compact double-battle HUDs and portrait move matrix draw paths
+    local t = Theme.get()
+    local okCompactOpp = pcall(BattleRenderer.drawOpponentHud, nil, {
+      active = true, name = "IGGLYBUFF", species = "IGGLYBUFF", level = 3, gender = "F",
+      status = "PAR", isCaught = true, hp = 15, maxHp = 20,
+    }, 12, 10, 170, 32, t, { compact = true })
+    T.eq(okCompactOpp, true, "Compact double-battle opponent HUD renders cleanly")
+
+    local okCompactPlayer = pcall(BattleRenderer.drawPlayerHud, nil, {
+      active = true, name = "ABSOL", species = "ABSOL", level = 7, gender = "M",
+      status = "BRN", commanding = true, hp = 26, maxHp = 26,
+    }, 200, 120, 170, 38, t, { compact = true })
+    T.eq(okCompactPlayer, true, "Compact double-battle player HUD renders cleanly")
+
+    local okCompactMatrix = pcall(BattleRenderer.drawMoveMatrix, 10, 220, 350, 56, {
+      selectedMove = 1,
+      moves = {
+        { id = "SCRATCH", name = "SCRATCH", type = "NORMAL", pp = 35, maxPP = 35 },
+        { id = "LEER", name = "LEER", type = "NORMAL", pp = 30, maxPP = 30 },
+      },
+    }, t)
+    T.eq(okCompactMatrix, true, "Compact single-row portrait move matrix renders cleanly")
   end)(BattleRenderer, Layout, T)
 
   Layout.handheldOverride = prevHandheld

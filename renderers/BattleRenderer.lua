@@ -81,10 +81,11 @@ end
 local MOVE_CARD_GAP = 10
 local MOVE_CARD_MAX_H = 104
 
-local function moveGridFrame(deckY, deckH)
-  local rawH = math.floor((deckH - MOVE_CARD_GAP) / 2)
+local function moveGridFrame(deckY, deckH, gap)
+  gap = gap or MOVE_CARD_GAP
+  local rawH = math.floor((deckH - gap) / 2)
   local cardH = math.min(math.max(rawH, 0), MOVE_CARD_MAX_H)
-  local gridH = cardH * 2 + MOVE_CARD_GAP
+  local gridH = cardH * 2 + gap
   local gridY = deckY + math.max(0, math.floor((deckH - gridH) / 2))
   return gridY, gridH, cardH
 end
@@ -261,64 +262,98 @@ function BattleRenderer.composeBattleScene(renderer, ctx, theme, game)
 end
 
 -- Renders Opponent Battler HUD Card (Single or Double)
-function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme)
+function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme, opts)
   if not enemy or not enemy.active then return end
   h = h or 62
+  local compact = (opts and opts.compact) or (h <= 42)
 
   -- 1. Main Floating HUD Card
   Layout.drawCard(x, y, w, h, {
     color = theme.colors.surface,
     borderColor = theme.colors.border,
     borderWidth = 1,
-    radius = theme.metrics and theme.metrics.radius.card or 12,
+    radius = compact and 8 or (theme.metrics and theme.metrics.radius.card or 12),
   })
 
-  -- 2. Battler Header: Name + Level + Gender + Caught Icon + Status
-  local nameStr = tostring(enemy.name or enemy.species or "FOE"):upper()
-  local levelStr = ("Lv.%d"):format(enemy.level or 1)
-  Layout.drawText(nameStr, x + 14, y + 8, { font = "headline", color = theme.colors.heading, bold = true })
-  local nw = Layout.textWidth(nameStr, "headline")
-
-  Layout.drawText(levelStr, x + 18 + nw, y + 10, { font = "tiny", color = theme.colors.textDim, bold = true })
-  local lw = Layout.textWidth(levelStr, "tiny")
-
-  if enemy.gender then
-    local male = isMaleGender(enemy.gender)
-    local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
-    local gSym = male and "♂" or "♀"
-    Layout.drawText(gSym, x + 22 + nw + lw, y + 9, { font = "tiny", color = gColor, bold = true })
-  end
-
-  -- Caught ball icon / status badge on top right
-  local rightX = x + w - 14
-  local enemyStatus = enemy.status
-  if enemyStatus and enemyStatus ~= 0 and enemyStatus ~= "" and enemyStatus ~= "0" then
-    local statLabel = tostring(enemyStatus):upper()
-    local bw = Layout.textWidth(statLabel, "tiny") + 16
-    Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
-    rightX = rightX - bw - 6
-  end
-
-  if enemy.isCaught then
-    local bw = Layout.textWidth("CAUGHT", "tiny") + 16
-    Layout.drawBadge(rightX - bw, y + 7, "CAUGHT", { kind = "team", font = "tiny", height = 18, width = bw })
-    rightX = rightX - bw - 6
-  end
-
-  -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
-  local barY = y + 30
-  local barW = w - 28
   local maxHp = math.max(1, enemy.maxHp or 1)
   local tweenId = tostring(enemy.hudKey or "enemy") .. ":" .. tostring(enemy.species or enemy.name or "")
   local curHp = BattleRenderer.tweenHp(tweenId, enemy.shownHp or enemy.hp or 0, maxHp, enemy.species or enemy.name)
-  Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
-    radius = 3,
-  })
 
-  -- 4. HP Percentage + foe party balls (how many Pokémon they still have)
-  local pctStr = ("%d%%"):format(math.floor(math.max(0, math.min(1, curHp / maxHp)) * 100))
-  Layout.drawText(pctStr, x + 14, barY + 11, { font = "tiny", color = theme.colors.textDim, bold = true })
-  BattleRenderer.drawPartyBalls(x + w - 14 - 68, barY + 13, enemy.partyBalls, theme)
+  if compact then
+    local nameStr = tostring(enemy.name or enemy.species or "FOE"):upper()
+    local levelStr = ("Lv.%d"):format(enemy.level or 1)
+    local rightX = x + w - 10
+    local enemyStatus = enemy.status
+    if enemyStatus and enemyStatus ~= 0 and enemyStatus ~= "" and enemyStatus ~= "0" then
+      local statLabel = tostring(enemyStatus):upper()
+      local bw = Layout.textWidth(statLabel, "tiny") + 10
+      Layout.drawBadge(rightX - bw, y + 4, statLabel, { kind = "danger", font = "tiny", height = 13, width = bw })
+      rightX = rightX - bw - 4
+    end
+
+    local lw = Layout.textWidth(levelStr, "tiny")
+    local hasGender = enemy.gender ~= nil
+    local gw = hasGender and (Layout.textWidth("♂", "tiny") + 3) or 0
+    local maxNameW = math.max(36, rightX - (x + 10) - lw - gw - 6)
+    local nw = math.min(Layout.textWidth(nameStr, "caption"), maxNameW)
+    Layout.drawText(nameStr, x + 10, y + 4, { font = "caption", color = theme.colors.heading, bold = true, width = maxNameW })
+    Layout.drawText(levelStr, x + 13 + nw, y + 5, { font = "tiny", color = theme.colors.textDim, bold = true })
+    if hasGender then
+      local male = isMaleGender(enemy.gender)
+      local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
+      Layout.drawText(male and "♂" or "♀", x + 16 + nw + lw, y + 5, { font = "tiny", color = gColor, bold = true })
+    end
+
+    local pctStr = ("%d%%"):format(math.floor(math.max(0, math.min(1, curHp / maxHp)) * 100))
+    local pctW = Layout.textWidth(pctStr, "tiny")
+    local barW = math.max(24, w - 20 - pctW - 6)
+    Layout.drawHealthBar(x + 10, y + h - 10, barW, 5, curHp, maxHp, { radius = 2 })
+    Layout.drawText(pctStr, x + w - 10 - pctW, y + h - 13, { font = "tiny", color = theme.colors.textDim, bold = true })
+  else
+    -- 2. Battler Header: Name + Level + Gender + Caught Icon + Status
+    local nameStr = tostring(enemy.name or enemy.species or "FOE"):upper()
+    local levelStr = ("Lv.%d"):format(enemy.level or 1)
+    Layout.drawText(nameStr, x + 14, y + 8, { font = "headline", color = theme.colors.heading, bold = true })
+    local nw = Layout.textWidth(nameStr, "headline")
+
+    Layout.drawText(levelStr, x + 18 + nw, y + 10, { font = "tiny", color = theme.colors.textDim, bold = true })
+    local lw = Layout.textWidth(levelStr, "tiny")
+
+    if enemy.gender then
+      local male = isMaleGender(enemy.gender)
+      local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
+      local gSym = male and "♂" or "♀"
+      Layout.drawText(gSym, x + 22 + nw + lw, y + 9, { font = "tiny", color = gColor, bold = true })
+    end
+
+    -- Caught ball icon / status badge on top right
+    local rightX = x + w - 14
+    local enemyStatus = enemy.status
+    if enemyStatus and enemyStatus ~= 0 and enemyStatus ~= "" and enemyStatus ~= "0" then
+      local statLabel = tostring(enemyStatus):upper()
+      local bw = Layout.textWidth(statLabel, "tiny") + 16
+      Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
+      rightX = rightX - bw - 6
+    end
+
+    if enemy.isCaught then
+      local bw = Layout.textWidth("CAUGHT", "tiny") + 16
+      Layout.drawBadge(rightX - bw, y + 7, "CAUGHT", { kind = "team", font = "tiny", height = 18, width = bw })
+      rightX = rightX - bw - 6
+    end
+
+    -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
+    local barY = y + 30
+    local barW = w - 28
+    Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
+      radius = 3,
+    })
+
+    -- 4. HP Percentage + foe party balls (how many Pokémon they still have)
+    local pctStr = ("%d%%"):format(math.floor(math.max(0, math.min(1, curHp / maxHp)) * 100))
+    Layout.drawText(pctStr, x + 14, barY + 11, { font = "tiny", color = theme.colors.textDim, bold = true })
+    BattleRenderer.drawPartyBalls(x + w - 14 - 68, barY + 13, enemy.partyBalls, theme)
+  end
 
   -- 5. Sandboxed Modder Custom Badges
   for idx, badgeDef in ipairs(BattleRenderer.customBadges) do
@@ -329,9 +364,10 @@ function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme)
 end
 
 -- Renders Player Battler HUD Card
-function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
+function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme, opts)
   if not player or not player.active then return end
   h = h or 78
+  local compact = (opts and opts.compact) or (h <= 46)
 
   -- 1. Main Floating HUD Card. Commanding outline marks which ally is picking a move.
   local borderColor = theme.colors.border
@@ -344,72 +380,104 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
     color = theme.colors.surface,
     borderColor = borderColor,
     borderWidth = borderWidth,
-    radius = theme.metrics and theme.metrics.radius.card or 12,
+    radius = compact and 8 or (theme.metrics and theme.metrics.radius.card or 12),
   })
 
-  -- 2. Battler Header: Name + Level + Gender + Held Item
-  local nameStr = tostring(player.name or player.species or "POKÉMON"):upper()
-  local levelStr = ("Lv.%d"):format(player.level or 1)
-  Layout.drawText(nameStr, x + 14, y + 8, { font = "headline", color = theme.colors.heading, bold = true })
-  local nw = Layout.textWidth(nameStr, "headline")
-
-  Layout.drawText(levelStr, x + 18 + nw, y + 10, { font = "tiny", color = theme.colors.textDim, bold = true })
-  local lw = Layout.textWidth(levelStr, "tiny")
-
-  if player.gender then
-    local male = isMaleGender(player.gender)
-    local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
-    local gSym = male and "♂" or "♀"
-    Layout.drawText(gSym, x + 22 + nw + lw, y + 9, { font = "tiny", color = gColor, bold = true })
-  end
-
-  -- Status & Held item badges on top right (anchored from right edge inward)
-  local rightX = x + w - 14
-  local playerStatus = player.status
-  if playerStatus and playerStatus ~= 0 and playerStatus ~= "" and playerStatus ~= "0" then
-    local statLabel = tostring(playerStatus):upper()
-    local bw = Layout.textWidth(statLabel, "tiny") + 16
-    Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
-    rightX = rightX - bw - 6
-  end
-
-  local held = player.heldItem
-  if held and held ~= 0 and held ~= "" and held ~= "0" then
-    local itemLabel = tostring(held):gsub("_", " "):upper()
-    local bw = Layout.textWidth(itemLabel, "tiny") + 16
-    local maxItemW = math.max(32, rightX - (x + 28 + nw + lw))
-    if bw > maxItemW then
-      bw = maxItemW
-    end
-    Layout.drawBadge(rightX - bw, y + 7, itemLabel, { kind = "bag", font = "tiny", height = 18, width = bw })
-    rightX = rightX - bw - 6
-  end
-
-  -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
-  local compactHud = (h <= 72)
-  local barY = y + (compactHud and 25 or 28)
-  local barW = w - 28
   local maxHp = math.max(1, player.maxHp or 1)
   local tweenId = tostring(player.hudKey or "player") .. ":" .. tostring(player.species or player.name or "")
   local curHp = BattleRenderer.tweenHp(tweenId, player.shownHp or player.hp or 0, maxHp, player.species or player.name)
-  Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
-    radius = 3,
-  })
 
-  -- 4. HP Numbers ("HP 78 / 78")
-  local hpStr = ("HP  %d / %d"):format(curHp, maxHp)
-  Layout.drawText(hpStr, x + 14, barY + (compactHud and 9 or 11), { font = "tiny", color = theme.colors.heading, bold = true })
+  if compact then
+    local nameStr = tostring(player.name or player.species or "POKÉMON"):upper()
+    local levelStr = ("Lv.%d"):format(player.level or 1)
+    local rightX = x + w - 10
+    local playerStatus = player.status
+    if playerStatus and playerStatus ~= 0 and playerStatus ~= "" and playerStatus ~= "0" then
+      local statLabel = tostring(playerStatus):upper()
+      local bw = Layout.textWidth(statLabel, "tiny") + 10
+      Layout.drawBadge(rightX - bw, y + 3, statLabel, { kind = "danger", font = "tiny", height = 13, width = bw })
+      rightX = rightX - bw - 4
+    end
 
-  -- EXP Progress Bar
-  local expY = barY + (compactHud and 22 or 25)
-  local expRatio = player.expRatio or 0.5
-  Layout.drawProgressBar(x + 14, expY, barW, 3, math.floor(expRatio * 100), 100, {
-    color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
-    radius = 2,
-  })
+    local lw = Layout.textWidth(levelStr, "tiny")
+    local hasGender = player.gender ~= nil
+    local gw = hasGender and (Layout.textWidth("♂", "tiny") + 3) or 0
+    local maxNameW = math.max(36, rightX - (x + 10) - lw - gw - 6)
+    local nw = math.min(Layout.textWidth(nameStr, "caption"), maxNameW)
+    Layout.drawText(nameStr, x + 10, y + 3, { font = "caption", color = theme.colors.heading, bold = true, width = maxNameW })
+    Layout.drawText(levelStr, x + 13 + nw, y + 4, { font = "tiny", color = theme.colors.textDim, bold = true })
+    if hasGender then
+      local male = isMaleGender(player.gender)
+      local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
+      Layout.drawText(male and "♂" or "♀", x + 16 + nw + lw, y + 4, { font = "tiny", color = gColor, bold = true })
+    end
 
-  -- 5. Party Ball indicators
-  BattleRenderer.drawPartyBalls(x + 14, y + h - (compactHud and 12 or 14), player.partyBalls, theme)
+    Layout.drawHealthBar(x + 10, y + 18, w - 20, 5, curHp, maxHp, { radius = 2 })
+    local hpStr = ("%d / %d"):format(curHp, maxHp)
+    local hpW = Layout.textWidth(hpStr, "tiny")
+    Layout.drawText(hpStr, x + w - 10 - hpW, y + 24, { font = "tiny", color = theme.colors.heading, bold = true })
+  else
+    -- 2. Battler Header: Name + Level + Gender + Held Item
+    local nameStr = tostring(player.name or player.species or "POKÉMON"):upper()
+    local levelStr = ("Lv.%d"):format(player.level or 1)
+    Layout.drawText(nameStr, x + 14, y + 8, { font = "headline", color = theme.colors.heading, bold = true })
+    local nw = Layout.textWidth(nameStr, "headline")
+
+    Layout.drawText(levelStr, x + 18 + nw, y + 10, { font = "tiny", color = theme.colors.textDim, bold = true })
+    local lw = Layout.textWidth(levelStr, "tiny")
+
+    if player.gender then
+      local male = isMaleGender(player.gender)
+      local gColor = male and (theme.colors.sapphire or theme.colors.expBlue) or (theme.colors.pink or theme.colors.hpRed)
+      local gSym = male and "♂" or "♀"
+      Layout.drawText(gSym, x + 22 + nw + lw, y + 9, { font = "tiny", color = gColor, bold = true })
+    end
+
+    -- Status & Held item badges on top right (anchored from right edge inward)
+    local rightX = x + w - 14
+    local playerStatus = player.status
+    if playerStatus and playerStatus ~= 0 and playerStatus ~= "" and playerStatus ~= "0" then
+      local statLabel = tostring(playerStatus):upper()
+      local bw = Layout.textWidth(statLabel, "tiny") + 16
+      Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
+      rightX = rightX - bw - 6
+    end
+
+    local held = player.heldItem
+    if held and held ~= 0 and held ~= "" and held ~= "0" then
+      local itemLabel = tostring(held):gsub("_", " "):upper()
+      local bw = Layout.textWidth(itemLabel, "tiny") + 16
+      local maxItemW = math.max(32, rightX - (x + 28 + nw + lw))
+      if bw > maxItemW then
+        bw = maxItemW
+      end
+      Layout.drawBadge(rightX - bw, y + 7, itemLabel, { kind = "bag", font = "tiny", height = 18, width = bw })
+      rightX = rightX - bw - 6
+    end
+
+    -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
+    local compactHud = (h <= 72)
+    local barY = y + (compactHud and 25 or 28)
+    local barW = w - 28
+    Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
+      radius = 3,
+    })
+
+    -- 4. HP Numbers ("HP 78 / 78")
+    local hpStr = ("HP  %d / %d"):format(curHp, maxHp)
+    Layout.drawText(hpStr, x + 14, barY + (compactHud and 9 or 11), { font = "tiny", color = theme.colors.heading, bold = true })
+
+    -- EXP Progress Bar
+    local expY = barY + (compactHud and 22 or 25)
+    local expRatio = player.expRatio or 0.5
+    Layout.drawProgressBar(x + 14, expY, barW, 3, math.floor(expRatio * 100), 100, {
+      color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
+      radius = 2,
+    })
+
+    -- 5. Party Ball indicators
+    BattleRenderer.drawPartyBalls(x + 14, y + h - (compactHud and 12 or 14), player.partyBalls, theme)
+  end
 
   -- 6. Sandboxed Modder Custom Badges
   for idx, badgeDef in ipairs(BattleRenderer.customBadges) do
@@ -469,9 +537,9 @@ end
 function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, theme)
   local moves = battleInfo.moves or {}
   local selIdx = battleInfo.selectedMove or 1
-  local gap = MOVE_CARD_GAP
+  local gap = (deckH < 90) and 6 or MOVE_CARD_GAP
   local cardW = math.floor((deckW - gap) / 2)
-  local gridY, _, cardH = moveGridFrame(deckY, deckH)
+  local gridY, _, cardH = moveGridFrame(deckY, deckH, gap)
   local tall = cardH >= 78
 
   for i = 1, 4 do
@@ -498,55 +566,85 @@ function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, t
       local prefix = isSel and "▶ " or ""
       local fullName = prefix .. tostring(mv.name or mv.id):upper()
 
-      local maxNameW = cardW - 20
-      local compactCard = cardH < 52
-      local moveFont = tall and "headline" or (compactCard and "caption" or "button")
-      if Layout.textWidth(fullName, moveFont) > maxNameW then
-        moveFont = compactCard and "tiny" or "button"
-        if Layout.textWidth(fullName, moveFont) > maxNameW then
-          moveFont = compactCard and "tiny" or "caption"
+      if cardH < 38 then
+        local ppStr = ("%d/%d"):format(mv.pp or 0, mv.maxPP or 0)
+        local ppColor = (mv.pp and mv.pp <= 0) and theme.colors.hpRed or theme.colors.text
+        local ppW = Layout.textWidth(ppStr, "tiny")
+        local badgeH = math.max(10, math.min(14, cardH - 6))
+        local badgeW = Layout.textWidth(tName, "tiny") + 8
+        local rightEdge = cx + cardW - 8
+        if cardW >= 120 and (cardW - 16 - ppW - badgeW - 6) >= 48 then
+          Widgets.drawTypeBadge(tName, rightEdge - badgeW, cy + math.floor((cardH - badgeH) / 2), {
+            width = badgeW,
+            height = badgeH,
+            font = "tiny",
+          })
+          rightEdge = rightEdge - badgeW - 5
         end
-      end
-      local padV = compactCard and 4 or 8
-      local nameY = cy + padV
-      Layout.drawText(fullName, cx + 10, nameY, {
-        font = moveFont,
-        color = nameColor,
-        bold = true,
-        width = maxNameW,
-      })
+        local ppX = rightEdge - ppW
+        local ppY = cy + math.max(2, math.floor((cardH - Layout.textHeight("tiny")) / 2))
+        Layout.drawText(ppStr, ppX, ppY, { font = "tiny", color = ppColor, bold = true })
 
-      local ppStr = ("PP %d/%d"):format(mv.pp or 0, mv.maxPP or 0)
-      local ppColor = (mv.pp and mv.pp <= 0) and theme.colors.hpRed or theme.colors.text
-      local pwrStr = MoveDatabase.getPowerString(mv)
-      local statFont = tall and "caption" or "tiny"
-      local badgeFont = tall and "caption" or "tiny"
-      local badgeH = tall and 18 or (compactCard and 14 or 16)
-      local badgeW = Layout.textWidth(tName, badgeFont) + (compactCard and 10 or 14)
-      local ppH = Layout.textHeight(statFont)
-      local ppY = cy + cardH - ppH - padV
-      local metaY = nameY + Layout.textHeight(moveFont) + 6
-
-      if metaY + badgeH + 4 < ppY then
-        Widgets.drawTypeBadge(tName, cx + 10, metaY, {
-          width = badgeW,
-          height = badgeH,
-          font = badgeFont,
-        })
-        Layout.drawText("PWR " .. pwrStr, cx + 18 + badgeW, metaY + 1, {
-          font = statFont,
-          color = theme.colors.textDim,
+        local maxNameW = math.max(32, ppX - (cx + 8) - 6)
+        local moveFont = (cardH >= 30 and Layout.textWidth(fullName, "caption") <= maxNameW) and "caption" or "tiny"
+        local rowY = cy + math.max(2, math.floor((cardH - Layout.textHeight(moveFont)) / 2))
+        Layout.drawText(fullName, cx + 8, rowY, {
+          font = moveFont,
+          color = nameColor,
           bold = true,
+          width = maxNameW,
         })
-      elseif 10 + Layout.textWidth(ppStr, statFont) + 6 + badgeW <= cardW - 6 then
-        Widgets.drawTypeBadge(tName, cx + cardW - badgeW - 6, ppY, {
-          width = badgeW,
-          height = badgeH,
-          font = badgeFont,
+      else
+        local maxNameW = cardW - 20
+        local compactCard = cardH < 52
+        local moveFont = tall and "headline" or (compactCard and "caption" or "button")
+        if Layout.textWidth(fullName, moveFont) > maxNameW then
+          moveFont = compactCard and "tiny" or "button"
+          if Layout.textWidth(fullName, moveFont) > maxNameW then
+            moveFont = compactCard and "tiny" or "caption"
+          end
+        end
+        local padV = compactCard and 4 or 8
+        local nameY = cy + padV
+        Layout.drawText(fullName, cx + 10, nameY, {
+          font = moveFont,
+          color = nameColor,
+          bold = true,
+          width = maxNameW,
         })
-      end
 
-      Layout.drawText(ppStr, cx + 10, ppY, { font = statFont, color = ppColor, bold = true })
+        local ppStr = ("PP %d/%d"):format(mv.pp or 0, mv.maxPP or 0)
+        local ppColor = (mv.pp and mv.pp <= 0) and theme.colors.hpRed or theme.colors.text
+        local pwrStr = MoveDatabase.getPowerString(mv)
+        local statFont = tall and "caption" or "tiny"
+        local badgeFont = tall and "caption" or "tiny"
+        local badgeH = tall and 18 or (compactCard and 14 or 16)
+        local badgeW = Layout.textWidth(tName, badgeFont) + (compactCard and 10 or 14)
+        local ppH = Layout.textHeight(statFont)
+        local ppY = cy + cardH - ppH - padV
+        local metaY = nameY + Layout.textHeight(moveFont) + 6
+
+        if metaY + badgeH + 4 < ppY then
+          Widgets.drawTypeBadge(tName, cx + 10, metaY, {
+            width = badgeW,
+            height = badgeH,
+            font = badgeFont,
+          })
+          Layout.drawText("PWR " .. pwrStr, cx + 18 + badgeW, metaY + 1, {
+            font = statFont,
+            color = theme.colors.textDim,
+            bold = true,
+          })
+        elseif 10 + Layout.textWidth(ppStr, statFont) + 6 + badgeW <= cardW - 6 then
+          Widgets.drawTypeBadge(tName, cx + cardW - badgeW - 6, ppY, {
+            width = badgeW,
+            height = badgeH,
+            font = badgeFont,
+          })
+        end
+
+        Layout.drawText(ppStr, cx + 10, ppY, { font = statFont, color = ppColor, bold = true })
+      end
     else
       Layout.drawText("--", cx + math.floor(cardW / 2) - 8, cy + math.floor(cardH / 2) - 8, {
         font = tall and "headline" or "body",
@@ -592,12 +690,12 @@ function BattleRenderer.drawTargetMatrix(deckX, deckY, deckW, deckH, battleInfo,
   end
 end
 
--- Place a doubles HUD pair without colliding with the command deck.
--- Singles pass showPlayer2/showEnemy2 false and get the same anchors back.
--- Desktop, phone portrait, and phone landscape all use this after their
--- single-card anchors are computed — viewport letterboxing differs a lot.
-local DOUBLE_HUD_GAP = 12
-local DOUBLE_HUD_MIN_W = 140
+-- Place a doubles HUD pair inside the single-card footprint on opposite sides
+-- (foe pair stacked top-left, player pair stacked bottom-right) so none of the
+-- 4 Pokémon in play are covered. Singles return the original anchors unchanged.
+local DOUBLE_STACK_GAP = 4
+local DOUBLE_OPP_H = 32
+local DOUBLE_PLAYER_H = 38
 
 function BattleRenderer.layoutDoubleHuds(anchors, flags)
   anchors = anchors or {}
@@ -627,61 +725,31 @@ function BattleRenderer.layoutDoubleHuds(anchors, flags)
     deckY = deckY,
     left = left,
     right = right,
+    compactDouble = false,
   }
   if not showPlayer2 and not showEnemy2 then
     return out
   end
 
   local available = math.max(0, right - left)
-  local need = hudW * 2 + DOUBLE_HUD_GAP
-  local stackPlayers = false
-  if need > available then
-    if available < DOUBLE_HUD_MIN_W * 2 + DOUBLE_HUD_GAP then
-      -- Too narrow for a side-by-side pair: keep a readable single width and
-      -- stack the player cards above the fight menu.
-      hudW = math.max(1, math.min(baseHudW, available))
-      stackPlayers = showPlayer2
-    else
-      hudW = math.max(DOUBLE_HUD_MIN_W, math.floor((available - DOUBLE_HUD_GAP) / 2))
-    end
-  end
+  out.compactDouble = true
+  hudW = math.max(120, math.min(baseHudW, 190, available))
   out.hudW = hudW
 
   if showEnemy2 then
+    out.hudH = math.min(hudH, DOUBLE_OPP_H)
     out.oppX = math.max(left, math.min(oppX, right - hudW))
-    out.opp2X = out.oppX + hudW + DOUBLE_HUD_GAP
-    out.opp2Y = oppY
-    if out.opp2X + hudW > right then
-      out.opp2X = math.max(left, right - hudW)
-    end
+    out.oppY = oppY
+    out.opp2X = out.oppX
+    out.opp2Y = out.oppY + out.hudH + DOUBLE_STACK_GAP
   end
 
   if showPlayer2 then
-    out.playerHudX = math.max(left, math.min(right - hudW, playerHudX))
-    -- Keep the lead on the right edge after a shrink so both cards stay in band.
-    if need > available or hudW ~= baseHudW then
-      out.playerHudX = math.max(left, right - hudW)
-    end
-    if stackPlayers then
-      out.player2X = out.playerHudX
-      out.player2Y = playerHudY - playerHudH - 4
-      local foeFloor = oppY + hudH + 4
-      if out.player2Y < foeFloor then
-        out.player2Y = foeFloor
-      end
-      -- Lead never sinks into the command deck.
-      local maxLeadY = deckY - playerHudH - 8
-      if out.playerHudY > maxLeadY then
-        out.playerHudY = maxLeadY
-      end
-    else
-      out.player2X = out.playerHudX - hudW - DOUBLE_HUD_GAP
-      out.player2Y = playerHudY
-      if out.player2X < left then
-        out.player2X = left
-        out.playerHudX = math.min(right - hudW, out.player2X + hudW + DOUBLE_HUD_GAP)
-      end
-    end
+    out.playerHudH = math.min(playerHudH, DOUBLE_PLAYER_H)
+    out.playerHudX = math.max(left, right - hudW)
+    out.playerHudY = deckY - out.playerHudH - 6
+    out.player2X = out.playerHudX
+    out.player2Y = out.playerHudY - out.playerHudH - DOUBLE_STACK_GAP
   end
 
   out.playerHudX = math.max(left, math.min(out.playerHudX, right - hudW))
@@ -878,22 +946,23 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   oppX, oppY = laid.oppX, laid.oppY
   playerHudX, playerHudY = laid.playerHudX, laid.playerHudY
 
+  local hudOpts = laid.compactDouble and { compact = true } or nil
   if battleInfo.enemyMonOut ~= false then
-    BattleRenderer.drawOpponentHud(game, battleInfo.enemy, oppX, oppY, hudW, hudH, theme)
+    BattleRenderer.drawOpponentHud(game, battleInfo.enemy, oppX, oppY, hudW, hudH, theme, hudOpts)
     if showEnemy2 then
-      BattleRenderer.drawOpponentHud(game, battleInfo.enemy2, laid.opp2X or (oppX + hudW + 12), laid.opp2Y or oppY, hudW, hudH, theme)
+      BattleRenderer.drawOpponentHud(game, battleInfo.enemy2, laid.opp2X or oppX, laid.opp2Y or oppY, hudW, hudH, theme, hudOpts)
     end
   end
 
   -- Player HUDs. Draw the partner first so the lead wins a 1px overlap.
   if battleInfo.playerMonOut ~= false then
     if showPlayer2 and laid.player2X then
-      BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme)
+      BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme, hudOpts)
     end
-    BattleRenderer.drawPlayerHud(game, battleInfo.player, playerHudX, playerHudY, hudW, playerHudH, theme)
+    BattleRenderer.drawPlayerHud(game, battleInfo.player, playerHudX, playerHudY, hudW, playerHudH, theme, hudOpts)
   elseif showPlayer2 and laid.player2X then
     -- Lead still sending out / absent, but the partner is already on-field.
-    BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme)
+    BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme, hudOpts)
   end
 
   -- 3. Bottom Interactive Console Deck
@@ -979,17 +1048,9 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
     if ctx.isPortrait and totalDeckW < 520 then
       -- Portrait Reflowed Stacked Console Deck
       local isMoveSel = (battleInfo.phase == "move_select")
-      local infoH = isMoveSel and (nativeBand and 64 or 38) or (compactDeck and 26 or 32)
+      local infoH = isMoveSel and ((ch >= 136) and 54 or 38) or (compactDeck and 26 or 32)
       local matrixY = cy + infoH + gap
       local matrixH = ch - infoH - gap
-      if Layout.usesHandheldLayout(ctx, viewport) and isMoveSel then
-        local minMatrix = 64 * 2 + MOVE_CARD_GAP
-        if matrixH < minMatrix and infoH > 40 then
-          infoH = 40
-          matrixY = cy + infoH + gap
-          matrixH = ch - infoH - gap
-        end
-      end
 
       -- Top Prompt / Move Info Card
       Layout.drawCard(cx, cy, cw, infoH, {
@@ -1007,28 +1068,55 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
           local pwrStr = MoveDatabase.getPowerString(curMdef)
           local accStr = MoveDatabase.getAccuracyString(curMdef)
           local statText = "PWR " .. pwrStr .. "  ACC " .. accStr
-          local statW = Layout.textWidth(statText, "caption")
-          Layout.drawText(moveName, cx + 12, cy + 8, {
-            font = "button",
+          local statW = Layout.textWidth(statText, "tiny")
+          local row1Y = cy + (infoH < 50 and 4 or 5)
+          local row2Y = cy + (infoH < 50 and 21 or 23)
+          local category = MoveDatabase.getCategory(curMove.id, curMdef, game)
+          local catLabel = (category == "PHYSICAL" and "PHYS") or (category == "SPECIAL" and "SPEC") or "STAT"
+          local catKind = (category == "PHYSICAL" and "warn") or (category == "SPECIAL" and "accent") or "ghost"
+          local catW = Layout.textWidth(catLabel, "tiny") + 10
+          local nameX = cx + 10
+          local statX = cx + cw - statW - 10
+          local nameW = Layout.textWidth(moveName, "caption")
+          local showCat = (nameX + math.min(nameW, math.floor(cw * 0.45)) + 6 + catW + 6) <= statX
+          local maxMoveW = showCat and math.max(48, statX - nameX - catW - 12) or math.max(48, statX - nameX - 8)
+          Layout.drawText(moveName, nameX, row1Y, {
+            font = "caption",
             color = theme.colors.heading,
             bold = true,
-            width = math.max(60, cw - statW - 28),
+            width = maxMoveW,
           })
-          Layout.drawText(statText, cx + cw - statW - 12, cy + 10, {
-            font = "caption",
+          if showCat then
+            local catX = math.min(statX - catW - 6, nameX + math.min(nameW, maxMoveW) + 6)
+            Layout.drawBadge(catX, row1Y + 1, catLabel, {
+              kind = catKind,
+              font = "tiny",
+              height = 13,
+              width = catW,
+            })
+          end
+          Layout.drawText(statText, statX, row1Y + 1, {
+            font = "tiny",
             color = theme.colors.textDim,
             bold = true,
           })
-          if infoH >= 56 and cy + 34 + Layout.textHeight("caption") <= cy + infoH - 4 then
-            local descText = MoveDatabase.getDescription(curMove.id, curMdef, game)
-            Layout.drawText(descText, cx + 12, cy + 34, {
-              font = "caption",
-              color = theme.colors.text,
-              width = cw - 24,
-            })
+          local descText = MoveDatabase.getDescription(curMove.id, curMdef, game)
+          if descText and descText ~= "" then
+            if infoH < 50 then
+              Layout.drawText(descText, cx + 10, row2Y, {
+                font = "tiny",
+                color = theme.colors.text,
+                width = cw - 20,
+              })
+            else
+              Layout.drawTextWrapped(descText, cx + 10, row2Y, cw - 20, {
+                font = "tiny",
+                color = theme.colors.text,
+              })
+            end
           end
         else
-          Layout.drawText("SELECT A MOVE", cx + 12, cy + 9, { font = "caption", color = theme.colors.heading, bold = true })
+          Layout.drawText("SELECT A MOVE", cx + 10, cy + 9, { font = "caption", color = theme.colors.heading, bold = true })
         end
       else
         local msgText = battleInfo.message ~= "" and battleInfo.message or ("What will %s do?"):format(battleInfo.player.name or "POKÉMON")
