@@ -170,6 +170,36 @@ local function resolveBadges(game, state)
     end
   end
 
+  local gfx = game and game.data and game.data.gen2MenuGfx and game.data.gen2MenuGfx.trainerCard
+  if gfx and gfx.badges then
+    local img = nil
+    local okA, AssetsG2 = pcall(require, "src.render.Assets")
+    if okA and AssetsG2 and AssetsG2.image then
+      local okI, res = pcall(AssetsG2.image, gfx.badges)
+      if okI then img = res end
+    end
+    if not img and love and love.graphics and love.graphics.newImage then
+      local okI, res = pcall(love.graphics.newImage, gfx.badges)
+      if okI then img = res end
+    end
+    if img then
+      local wide = tonumber(gfx.badgesWide) or 2
+      local iw, ih = img:getDimensions()
+      local bQuads = {}
+      for i = 1, 8 do
+        local obj = gfx.badgeOam and gfx.badgeOam[i]
+        local tile = obj and obj.frames and obj.frames[1] or ((i - 1) * 4)
+        if type(tile) == "number" and tile >= 0x80 then tile = tile - 0x80 end
+        tile = tonumber(tile) or ((i - 1) * 4)
+        local qx = (tile % wide) * 8
+        local qy = math.floor(tile / wide) * 8
+        local okQ, cropQ = pcall(love.graphics.newQuad, qx, qy, 16, 16, iw, ih)
+        if okQ then bQuads[i - 1] = cropQ end
+      end
+      return { img = img, quads = bQuads, palette = gfx.badgePalette }, nil, nil
+    end
+  end
+
   local Assets = nil
   local okAssets, A = pcall(require, "src.render.Assets")
   if okAssets and A then Assets = A end
@@ -466,7 +496,7 @@ function TrainerCardRenderer.draw(game, state, w, h, theme, animProgress)
           radius = 4,
         })
 
-        if badgesSheet and badgesSheet.quads and badgesSheet.quads[i - 1] and activeRegion ~= "JOHTO" then
+        if badgesSheet and badgesSheet.quads and badgesSheet.quads[i - 1] then
           love.graphics.setColor(1, 1, 1, 1)
           love.graphics.draw(badgesSheet.img, badgesSheet.quads[i - 1], pedX + math.floor((pedSize - 16) / 2), pedY + math.floor((pedSize - 16) / 2))
         else
@@ -622,7 +652,7 @@ function TrainerCardRenderer.draw(game, state, w, h, theme, animProgress)
           radius = 6,
         })
 
-        if badgesSheet and badgesSheet.quads and badgesSheet.quads[i - 1] and activeRegion ~= "JOHTO" then
+        if badgesSheet and badgesSheet.quads and badgesSheet.quads[i - 1] then
           love.graphics.setColor(1, 1, 1, 1)
           love.graphics.draw(badgesSheet.img, badgesSheet.quads[i - 1], pedX + 6, pedY + 6, 0, 2, 2)
         else

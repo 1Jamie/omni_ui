@@ -296,8 +296,9 @@ function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme)
 
   -- Caught ball icon / status badge on top right
   local rightX = x + w - 14
-  if enemy.status and enemy.status ~= "" then
-    local statLabel = tostring(enemy.status):upper()
+  local enemyStatus = enemy.status
+  if enemyStatus and enemyStatus ~= 0 and enemyStatus ~= "" and enemyStatus ~= "0" then
+    local statLabel = tostring(enemyStatus):upper()
     local bw = Layout.textWidth(statLabel, "tiny") + 16
     Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
     rightX = rightX - bw - 6
@@ -309,11 +310,12 @@ function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme)
     rightX = rightX - bw - 6
   end
 
-  -- 3. Health Bar Meter
+  -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
   local barY = y + 30
   local barW = w - 28
   local maxHp = math.max(1, enemy.maxHp or 1)
-  local curHp = BattleRenderer.tweenHp("enemy:" .. tostring(enemy.species or enemy.name or ""), enemy.shownHp or enemy.hp or 0, maxHp, enemy.species or enemy.name)
+  local tweenId = tostring(enemy.hudKey or "enemy") .. ":" .. tostring(enemy.species or enemy.name or "")
+  local curHp = BattleRenderer.tweenHp(tweenId, enemy.shownHp or enemy.hp or 0, maxHp, enemy.species or enemy.name)
   Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
     radius = 3,
   })
@@ -336,11 +338,17 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
   if not player or not player.active then return end
   h = h or 78
 
-  -- 1. Main Floating HUD Card
+  -- 1. Main Floating HUD Card. Commanding outline marks which ally is picking a move.
+  local borderColor = theme.colors.border
+  local borderWidth = 1
+  if player.commanding then
+    borderColor = theme.colors.borderStrong or theme.colors.accent or theme.colors.border
+    borderWidth = 2
+  end
   Layout.drawCard(x, y, w, h, {
     color = theme.colors.surface,
-    borderColor = theme.colors.border,
-    borderWidth = 1,
+    borderColor = borderColor,
+    borderWidth = borderWidth,
     radius = theme.metrics and theme.metrics.radius.card or 12,
   })
 
@@ -362,15 +370,17 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
 
   -- Status & Held item badges on top right (anchored from right edge inward)
   local rightX = x + w - 14
-  if player.status and player.status ~= "" then
-    local statLabel = tostring(player.status):upper()
+  local playerStatus = player.status
+  if playerStatus and playerStatus ~= 0 and playerStatus ~= "" and playerStatus ~= "0" then
+    local statLabel = tostring(playerStatus):upper()
     local bw = Layout.textWidth(statLabel, "tiny") + 16
     Layout.drawBadge(rightX - bw, y + 7, statLabel, { kind = "danger", font = "tiny", height = 18, width = bw })
     rightX = rightX - bw - 6
   end
 
-  if player.heldItem then
-    local itemLabel = tostring(player.heldItem):gsub("_", " "):upper()
+  local held = player.heldItem
+  if held and held ~= 0 and held ~= "" and held ~= "0" then
+    local itemLabel = tostring(held):gsub("_", " "):upper()
     local bw = Layout.textWidth(itemLabel, "tiny") + 16
     local maxItemW = math.max(32, rightX - (x + 28 + nw + lw))
     if bw > maxItemW then
@@ -380,11 +390,12 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
     rightX = rightX - bw - 6
   end
 
-  -- 3. Health Bar Meter
+  -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
   local barY = y + 28
   local barW = w - 28
   local maxHp = math.max(1, player.maxHp or 1)
-  local curHp = BattleRenderer.tweenHp("player:" .. tostring(player.species or player.name or ""), player.shownHp or player.hp or 0, maxHp, player.species or player.name)
+  local tweenId = tostring(player.hudKey or "player") .. ":" .. tostring(player.species or player.name or "")
+  local curHp = BattleRenderer.tweenHp(tweenId, player.shownHp or player.hp or 0, maxHp, player.species or player.name)
   Layout.drawHealthBar(x + 14, barY, barW, 7, curHp, maxHp, {
     radius = 3,
   })
@@ -583,6 +594,184 @@ function BattleRenderer.drawTargetMatrix(deckX, deckY, deckW, deckH, battleInfo,
   end
 end
 
+-- Place a doubles HUD pair without colliding with the command deck.
+-- Singles pass showPlayer2/showEnemy2 false and get the same anchors back.
+-- Desktop, phone portrait, and phone landscape all use this after their
+-- single-card anchors are computed — viewport letterboxing differs a lot.
+local DOUBLE_HUD_GAP = 12
+local DOUBLE_HUD_MIN_W = 140
+
+function BattleRenderer.layoutDoubleHuds(anchors, flags)
+  anchors = anchors or {}
+  flags = flags or {}
+  local hudW = anchors.hudW or 200
+  local hudH = anchors.hudH or 62
+  local playerHudH = anchors.playerHudH or 76
+  local oppX = anchors.oppX or 0
+  local oppY = anchors.oppY or 0
+  local playerHudX = anchors.playerHudX or 0
+  local playerHudY = anchors.playerHudY or 0
+  local deckY = anchors.deckY or (playerHudY + playerHudH + 8)
+  local left = anchors.left or math.min(oppX, playerHudX)
+  local right = anchors.right or math.max(oppX + hudW, playerHudX + hudW)
+  local baseHudW = hudW
+  local showPlayer2 = flags.showPlayer2 and true or false
+  local showEnemy2 = flags.showEnemy2 and true or false
+
+  local out = {
+    hudW = hudW,
+    hudH = hudH,
+    playerHudH = playerHudH,
+    oppX = oppX,
+    oppY = oppY,
+    playerHudX = playerHudX,
+    playerHudY = playerHudY,
+    deckY = deckY,
+    left = left,
+    right = right,
+  }
+  if not showPlayer2 and not showEnemy2 then
+    return out
+  end
+
+  local available = math.max(0, right - left)
+  local need = hudW * 2 + DOUBLE_HUD_GAP
+  local stackPlayers = false
+  if need > available then
+    if available < DOUBLE_HUD_MIN_W * 2 + DOUBLE_HUD_GAP then
+      -- Too narrow for a side-by-side pair: keep a readable single width and
+      -- stack the player cards above the fight menu.
+      hudW = math.max(1, math.min(baseHudW, available))
+      stackPlayers = showPlayer2
+    else
+      hudW = math.max(DOUBLE_HUD_MIN_W, math.floor((available - DOUBLE_HUD_GAP) / 2))
+    end
+  end
+  out.hudW = hudW
+
+  if showEnemy2 then
+    out.oppX = math.max(left, math.min(oppX, right - hudW))
+    out.opp2X = out.oppX + hudW + DOUBLE_HUD_GAP
+    out.opp2Y = oppY
+    if out.opp2X + hudW > right then
+      out.opp2X = math.max(left, right - hudW)
+    end
+  end
+
+  if showPlayer2 then
+    out.playerHudX = math.max(left, math.min(right - hudW, playerHudX))
+    -- Keep the lead on the right edge after a shrink so both cards stay in band.
+    if need > available or hudW ~= baseHudW then
+      out.playerHudX = math.max(left, right - hudW)
+    end
+    if stackPlayers then
+      out.player2X = out.playerHudX
+      out.player2Y = playerHudY - playerHudH - 4
+      local foeFloor = oppY + hudH + 4
+      if out.player2Y < foeFloor then
+        out.player2Y = foeFloor
+      end
+      -- Lead never sinks into the command deck.
+      local maxLeadY = deckY - playerHudH - 8
+      if out.playerHudY > maxLeadY then
+        out.playerHudY = maxLeadY
+      end
+    else
+      out.player2X = out.playerHudX - hudW - DOUBLE_HUD_GAP
+      out.player2Y = playerHudY
+      if out.player2X < left then
+        out.player2X = left
+        out.playerHudX = math.min(right - hudW, out.player2X + hudW + DOUBLE_HUD_GAP)
+      end
+    end
+  end
+
+  out.playerHudX = math.max(left, math.min(out.playerHudX, right - hudW))
+  out.oppX = math.max(left, math.min(out.oppX, right - hudW))
+  if out.player2X then
+    out.player2X = math.max(left, math.min(out.player2X, right - hudW))
+  end
+  if out.opp2X then
+    out.opp2X = math.max(left, math.min(out.opp2X, right - hudW))
+  end
+  return out
+end
+
+-- Phone battle chrome tracks the cart. HUDs sit on the picture. The command
+-- deck may drop into the letterbox under it so move text has a real card.
+-- Desktop never calls this.
+function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand)
+  local frame = Layout.sceneFrame(vw, vh, viewport)
+  local touch = Layout.touchReserve()
+  local safeTop = math.max(ctx.safeInsetTop or 0, touch.top or 0)
+  local bottomLimit = vh - math.max(8, touch.bottom or 0)
+  local hudH = ctx.isUltraCompact and 52 or 62
+  local playerHudH = ctx.isUltraCompact and 64 or 76
+  local hudW = math.min(260, math.max(150, math.floor(frame.w * 0.46)))
+  local sideRoom = vw - (touch.left or 0) - (touch.right or 0) - 16
+  if sideRoom > 80 then hudW = math.min(hudW, sideRoom) end
+
+  local deckX, deckY, deckW, deckH
+  local bandY = (nativeBand and nativeBand.y) or (frame.y + math.floor(frame.h * (ctx.isPortrait and 112 or 96) / (ctx.isPortrait and 160 or 144)))
+  if ctx.isPortrait then
+    deckW = math.max(160, vw - (touch.left or 0) - (touch.right or 0) - 12)
+    deckX = (touch.left or 0) + math.floor((vw - (touch.left or 0) - (touch.right or 0) - deckW) / 2)
+    -- Cover the cart textbox, then continue into the letterbox under it.
+    deckY = math.max(safeTop, math.min(bandY, bottomLimit - 96))
+    deckH = bottomLimit - deckY
+    if deckH > 240 then deckH = 240 end
+    if deckH < 96 then
+      deckH = math.min(188, math.max(96, bottomLimit - safeTop))
+      deckY = bottomLimit - deckH
+    end
+  else
+    deckW = frame.w
+    deckX = frame.x
+    deckY = math.max(safeTop, bandY)
+    local room = math.max(72, bottomLimit - deckY)
+    local bandH = nativeBand and nativeBand.h or math.floor(frame.h * 48 / 144)
+    deckH = math.min(room, math.max(bandH, 150))
+    local maxTop = frame.y + math.floor(frame.h * 0.42)
+    if deckY < maxTop then
+      deckY = maxTop
+      deckH = math.max(72, math.min(deckH, bottomLimit - deckY))
+    end
+  end
+  if deckY < safeTop then deckY = safeTop end
+
+  local oppX = math.max((touch.left or 0) + 8, frame.x + 8)
+  local oppY
+  if ctx.isPortrait and (frame.y - safeTop) >= hudH + 12 then
+    oppY = frame.y - hudH - 8
+  else
+    oppY = math.max(safeTop + 4, frame.y + 8)
+  end
+  local rightLimit = vw - (touch.right or 0) - hudW - 4
+  if oppX > rightLimit then oppX = math.max(4, rightLimit) end
+
+  local playerHudX = frame.x + frame.w - hudW - 8
+  playerHudX = math.max((touch.left or 0) + 8, math.min(playerHudX, rightLimit))
+  local playerHudY = deckY - playerHudH - 8
+  if playerHudY < oppY + hudH + 4 then
+    playerHudY = oppY + hudH + 4
+  end
+
+  return {
+    hudW = hudW,
+    hudH = hudH,
+    playerHudH = playerHudH,
+    deckMargin = 8,
+    deckX = deckX,
+    deckY = deckY,
+    deckW = deckW,
+    deckH = math.max(72, deckH),
+    oppX = oppX,
+    oppY = oppY,
+    playerHudX = playerHudX,
+    playerHudY = playerHudY,
+  }
+end
+
 -- Main Draw Orchestrator for Battle UI
 function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   local adapter = AdapterResolver.resolve(game)
@@ -596,49 +785,105 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   local gw = (viewport and viewport.gameWidth) or vw
   local gh = (viewport and viewport.gameHeight) or vh
 
-  local hudW = math.min(260, math.max(160, math.floor(vw * 0.44)))
-  local hudH = ctx.isUltraCompact and 52 or 62
-  local playerHudH = ctx.isUltraCompact and 64 or 76
-  local deckMargin = ctx.isCompact and 8 or 16
-
-  local nativeBand = BattleRenderer.consoleBand(game, viewport, vw, vh)
+  local hudW, hudH, playerHudH, deckMargin
   local deckX, deckY, totalDeckW, deckH
-  if nativeBand then
-    -- Sit in the textbox slot: flush with the field cut, full game width,
-    -- down to the bottom of the battle view.
-    deckX = nativeBand.x
-    deckY = nativeBand.y
-    totalDeckW = nativeBand.w
-    deckH = nativeBand.h
-  else
-    -- Total Deck Width clamped to game bounds or comfortable modern width
-    totalDeckW = math.min(vw - 2 * deckMargin, math.max(gw, ctx.isPortrait and (vw - 2 * deckMargin) or 680))
-    deckX = math.floor((vw - totalDeckW) / 2)
+  local oppX, oppY, playerHudX, playerHudY
+  local leftBound, rightBound
+  local nativeBand = BattleRenderer.consoleBand(game, viewport, vw, vh)
+  local handheld = Layout.usesHandheldLayout(ctx, viewport)
 
-    -- Dock command deck to the player's Pokémon back-sprite baseline (y=96 in 144px canvas space)
-    local baselineY = gy + math.floor(gh * (96 / 144))
-    deckY = math.min(baselineY - 4, vh - 110)
-    deckH = math.max(104, math.min(130, vh - deckY - 14))
+  if handheld then
+    local geo = BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand)
+    hudW, hudH, playerHudH = geo.hudW, geo.hudH, geo.playerHudH
+    deckMargin = geo.deckMargin
+    deckX, deckY, totalDeckW, deckH = geo.deckX, geo.deckY, geo.deckW, geo.deckH
+    oppX, oppY = geo.oppX, geo.oppY
+    playerHudX, playerHudY = geo.playerHudX, geo.playerHudY
+    -- Phone portrait letterboxes the cart vertically; landscape letterboxes
+    -- horizontally. Doubles placement must stay inside the cart + touch insets,
+    -- not the full window, or the second card slides under virtual controls.
+    local touch = Layout.touchReserve()
+    local frame = Layout.sceneFrame(vw, vh, viewport)
+    leftBound = math.max((touch.left or 0) + 8, frame.x + 8)
+    rightBound = math.min(vw - (touch.right or 0) - 4, frame.x + frame.w - 8)
+  else
+    hudW = math.min(260, math.max(160, math.floor(vw * 0.44)))
+    hudH = ctx.isUltraCompact and 52 or 62
+    playerHudH = ctx.isUltraCompact and 64 or 76
+    deckMargin = ctx.isCompact and 8 or 16
+
+    if nativeBand then
+      -- Sit in the textbox slot: flush with the field cut, full game width,
+      -- down to the bottom of the battle view.
+      deckX = nativeBand.x
+      deckY = nativeBand.y
+      totalDeckW = nativeBand.w
+      deckH = nativeBand.h
+    else
+      -- Total Deck Width clamped to game bounds or comfortable modern width
+      totalDeckW = math.min(vw - 2 * deckMargin, math.max(gw, ctx.isPortrait and (vw - 2 * deckMargin) or 680))
+      deckX = math.floor((vw - totalDeckW) / 2)
+
+      -- Dock command deck to the player's Pokémon back-sprite baseline (y=96 in 144px canvas space)
+      local baselineY = gy + math.floor(gh * (96 / 144))
+      deckY = math.min(baselineY - 4, vh - 110)
+      deckH = math.max(104, math.min(130, vh - deckY - 14))
+    end
+
+    -- 1. Opponent Battler HUD (Top-Left). Wait until the mon is out so Gen 3
+    -- intro party-ball trays can sit in the native spot first.
+    oppX = math.max(deckMargin, math.min(gx + 12, vw - hudW - deckMargin))
+    oppY = math.max(deckMargin, gy + 10)
+    playerHudX = math.max(deckMargin, math.min(gx + gw - hudW - 8, vw - hudW - deckMargin))
+    playerHudY = math.max(oppY + hudH + 8, deckY - playerHudH - 8)
+    leftBound = math.max(deckMargin, gx)
+    rightBound = math.min(vw - deckMargin, gx + gw)
   end
 
-  -- 1. Opponent Battler HUD (Top-Left). Wait until the mon is out so Gen 3
-  -- intro party-ball trays can sit in the native spot first.
-  local oppX = math.max(deckMargin, math.min(gx + 12, vw - hudW - deckMargin))
-  local oppY = math.max(deckMargin, gy + 10)
+  local showEnemy2 = battleInfo.isDouble
+    and battleInfo.enemy2
+    and battleInfo.enemy2.active
+    and battleInfo.enemy2MonOut ~= false
+  local showPlayer2 = battleInfo.isDouble
+    and battleInfo.player2
+    and battleInfo.player2.active
+    and battleInfo.player2MonOut ~= false
+
+  local laid = BattleRenderer.layoutDoubleHuds({
+    hudW = hudW,
+    hudH = hudH,
+    playerHudH = playerHudH,
+    oppX = oppX,
+    oppY = oppY,
+    playerHudX = playerHudX,
+    playerHudY = playerHudY,
+    deckY = deckY,
+    left = leftBound,
+    right = rightBound,
+  }, {
+    showPlayer2 = showPlayer2,
+    showEnemy2 = showEnemy2,
+  })
+  hudW, hudH, playerHudH = laid.hudW, laid.hudH, laid.playerHudH
+  oppX, oppY = laid.oppX, laid.oppY
+  playerHudX, playerHudY = laid.playerHudX, laid.playerHudY
+
   if battleInfo.enemyMonOut ~= false then
     BattleRenderer.drawOpponentHud(game, battleInfo.enemy, oppX, oppY, hudW, hudH, theme)
-
-    -- If double battle, draw 2nd opponent HUD beside it
-    if battleInfo.isDouble and battleInfo.enemy2 and battleInfo.enemy2.active then
-      BattleRenderer.drawOpponentHud(game, battleInfo.enemy2, oppX + hudW + 12, oppY, hudW, hudH, theme)
+    if showEnemy2 then
+      BattleRenderer.drawOpponentHud(game, battleInfo.enemy2, laid.opp2X or (oppX + hudW + 12), laid.opp2Y or oppY, hudW, hudH, theme)
     end
   end
 
-  -- 2. Player Battler HUD (Bottom-Right). Same send-out gate as the foe card.
-  local playerHudX = math.max(deckMargin, math.min(gx + gw - hudW - 8, vw - hudW - deckMargin))
-  local playerHudY = math.max(oppY + hudH + 8, deckY - playerHudH - 8)
+  -- Player HUDs. Draw the partner first so the lead wins a 1px overlap.
   if battleInfo.playerMonOut ~= false then
+    if showPlayer2 and laid.player2X then
+      BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme)
+    end
     BattleRenderer.drawPlayerHud(game, battleInfo.player, playerHudX, playerHudY, hudW, playerHudH, theme)
+  elseif showPlayer2 and laid.player2X then
+    -- Lead still sending out / absent, but the partner is already on-field.
+    BattleRenderer.drawPlayerHud(game, battleInfo.player2, laid.player2X, laid.player2Y or playerHudY, hudW, playerHudH, theme)
   end
 
   -- 3. Bottom Interactive Console Deck
@@ -726,6 +971,14 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
       local infoH = isMoveSel and (nativeBand and 64 or 38) or 32
       local matrixY = cy + infoH + gap
       local matrixH = ch - infoH - gap
+      if Layout.usesHandheldLayout(ctx, viewport) and isMoveSel then
+        local minMatrix = 64 * 2 + MOVE_CARD_GAP
+        if matrixH < minMatrix and infoH > 40 then
+          infoH = 40
+          matrixY = cy + infoH + gap
+          matrixH = ch - infoH - gap
+        end
+      end
 
       -- Top Prompt / Move Info Card
       Layout.drawCard(cx, cy, cw, infoH, {

@@ -334,6 +334,20 @@ function ModernOverlay.ensureGen3Hooks(options)
     wrapAfter("reloadSprites")
   end
 
+  local StatGrowth = package and package.loaded and package.loaded["src.ui.game3.stat_growth"]
+  if not StatGrowth then
+    local okSG, sg = pcall(require, "src.ui.game3.stat_growth")
+    if okSG then StatGrowth = sg end
+  end
+  if StatGrowth and type(StatGrowth.draw) == "function" and not StatGrowth.__omniHooked then
+    StatGrowth.__omniHooked = true
+    local origStatDraw = StatGrowth.draw
+    StatGrowth.draw = function(...)
+      if overlayOn() then return end
+      return origStatDraw(...)
+    end
+  end
+
   local RsePokedex = package and package.loaded and package.loaded["src.ui.game3.rse.pokedex"]
   if not RsePokedex then
     local okP, p = pcall(require, "src.ui.game3.rse.pokedex")
@@ -1431,7 +1445,10 @@ function ModernOverlay.isSupported(state)
   if id == "BattleState" or id == "Gen2BattleState" or id == "Game3BattleState" or state.isBattleState or state.isBattle or state.isGen2BattleState or (state.player and state.enemy and (state.shownHP ~= nil or state.actionIndex ~= nil or state.turnCount ~= nil or state.animActive ~= nil)) then
     return "battle"
   end
-  if id == "EvolutionState" or id == "EvolutionAnim" or id == "Gen2Evolution" or state.isEvolution or (state.mon and state.newSpecies and state.via) then
+  if id == "EvolutionState" or id == "EvolutionAnim" or id == "Gen2Evolution" or id == "Gen2EvolutionAnim"
+     or state.isEvolution
+     or (package.loaded["src.ui.gen2.EvolutionAnim"] and getmetatable(state) == package.loaded["src.ui.gen2.EvolutionAnim"])
+     or (state.mon and state.newSpecies and (state.via or state.oldSpecies or state.rounds ~= nil or state.showNew ~= nil)) then
     return "evolution"
   end
   if id == "HallOfFame" or state.isHallOfFame or state.showHofBanner ~= nil or (state.phase and (state.phase == "mons" or state.phase == "player_stats" or state.phase == "player_dex" or state.phase == "player_rating")) then
@@ -1498,7 +1515,9 @@ function ModernOverlay.isSupported(state)
   if id == "MoveDeleter" or id == "Gen2MoveDeleter" or state.isMoveDeleter or (state.list and state.row and state.moves and not state.pocketIndex and not state.boxes and not state.categories and not state.floors) then
     return "move_deleter"
   end
-  if id == "MailRead" or id == "Gen2MailRead" or id == "MailMenu" or id == "Gen2MailMenu" or state.isMailRead or state.isMailMenu or (state.entry and (state.authorColumn or state.drawPanel)) then
+  if id == "MailRead" or id == "Gen2MailRead" or id == "MailMenu" or id == "Gen2MailMenu" or state.isMailRead or state.isMailMenu
+     or (state.entry and type(state.entry) == "table" and (state.authorColumn or state.entry.author or state.entry.message)
+         and not state.newSpecies) then
     return "mail"
   end
   if id == "MailboxMenu" or id == "Gen2MailboxMenu" or state.isMailboxMenu or (state.box and state.readMail and state.putInPack) then
@@ -1811,6 +1830,57 @@ function ModernOverlay.attachMainMenuControls(state, game)
       end
     end
   end
+end
+
+--- Gen 3 level-up window stores atk/def/spa/spd/spe. Omni's stat card reads
+--- the split names, plus the previous row so the gains are the real ones.
+function ModernOverlay.monFromStatGrowth(mon, oldStats, newStats)
+  mon = type(mon) == "table" and mon or {}
+  local function row(stats)
+    stats = type(stats) == "table" and stats or {}
+    local hp = tonumber(stats.maxHp or stats.hp) or 0
+    return {
+      hp = hp,
+      attack = tonumber(stats.atk or stats.attack) or 0,
+      defense = tonumber(stats.def or stats.defense) or 0,
+      spAttack = tonumber(stats.spa or stats.spAttack or stats.specialAttack) or 0,
+      spDefense = tonumber(stats.spd or stats.spDefense or stats.specialDefense) or 0,
+      speed = tonumber(stats.spe or stats.speed) or 0,
+    }
+  end
+  local cur = row(newStats)
+  local prev = row(oldStats)
+  return {
+    species = mon.species or mon.speciesId,
+    speciesId = mon.speciesId or mon.species,
+    name = mon.nickname or mon.name,
+    nickname = mon.nickname,
+    level = mon.level,
+    isShiny = mon.isShiny or mon.shiny,
+    shiny = mon.shiny,
+    stats = cur,
+    maxHp = cur.hp,
+    hp = cur.hp,
+    _prevStats = {
+      maxHp = prev.hp,
+      hp = prev.hp,
+      attack = prev.attack,
+      defense = prev.defense,
+      spAttack = prev.spAttack,
+      spDefense = prev.spDefense,
+      speed = prev.speed,
+    },
+  }
+end
+
+function ModernOverlay.drawGen3StatGrowth(game, vw, vh, theme, viewport)
+  local StatGrowth = package.loaded and package.loaded["src.ui.game3.stat_growth"]
+  if not StatGrowth or type(StatGrowth.isOpen) ~= "function" or not StatGrowth.isOpen() then
+    return false
+  end
+  local mon = ModernOverlay.monFromStatGrowth(StatGrowth._mon, StatGrowth._oldStats, StatGrowth._newStats)
+  LevelUpStatRenderer.draw(game, { mon = mon }, vw, vh, theme, nil, viewport)
+  return true
 end
 
 function ModernOverlay.attachControls(state, game)
@@ -2803,7 +2873,7 @@ function ModernOverlay.draw(game, viewport)
     end
     local isPhoneCall = (kind == "pokegear") and (activeState and activeState.call ~= nil)
     if dialogState and not isPhoneCall then
-      ModernOverlay.drawDialogue(game, dialogState, vw, vh, theme, choiceState)
+      ModernOverlay.drawDialogue(game, dialogState, vw, vh, theme, choiceState, viewport)
     end
 
     local statBoxState = nil
@@ -2819,6 +2889,10 @@ function ModernOverlay.draw(game, viewport)
     if statBoxState then
       ModernOverlay.drawLevelUpStat(game, statBoxState, vw, vh, theme, nil, viewport)
     end
+  end
+
+  if kind ~= "stat_box" then
+    ModernOverlay.drawGen3StatGrowth(game, vw, vh, theme, viewport)
   end
 end
 

@@ -15,23 +15,40 @@ function SpriteHelper.setMod(modHandle)
   SpriteHelper.mod = modHandle
 end
 
+-- WoobleSpritePack ships as g9-battle-sprites-gen3; the older pack is g9-battle-sprites.
+local G9_MOD_IDS = { "g9-battle-sprites-gen3", "g9-battle-sprites" }
+
+local function g9ExportsFrom(handle)
+  if type(handle) ~= "table" then return nil end
+  local ex = handle.exports
+  if type(ex) ~= "table" then return nil end
+  if ex.frontArt or ex.iconArtHD or ex.iconArt16 or ex.drawSummaryFrame then
+    return ex
+  end
+  return ex
+end
+
 function SpriteHelper.getG9Exports()
   local mod = SpriteHelper.mod
   if not mod then return nil end
   if type(mod.find) == "function" then
-    local ok, handle = pcall(mod.find, mod, "g9-battle-sprites")
-    if not ok or not handle then
-      ok, handle = pcall(mod.find, "g9-battle-sprites")
-    end
-    if ok and handle and handle.exports then
-      return handle.exports
+    for _, id in ipairs(G9_MOD_IDS) do
+      local ok, handle = pcall(mod.find, mod, id)
+      if not ok or not handle then
+        ok, handle = pcall(mod.find, id)
+      end
+      local ex = ok and g9ExportsFrom(handle)
+      if ex then return ex end
     end
   end
-  if mod.loader and mod.loader.exports and mod.loader.exports["g9-battle-sprites"] then
-    return mod.loader.exports["g9-battle-sprites"]
-  end
-  if mod.exports and mod.exports["g9-battle-sprites"] then
-    return mod.exports["g9-battle-sprites"]
+  local buckets = {}
+  if mod.loader and type(mod.loader.exports) == "table" then buckets[#buckets + 1] = mod.loader.exports end
+  if type(mod.exports) == "table" then buckets[#buckets + 1] = mod.exports end
+  for _, bucket in ipairs(buckets) do
+    for _, id in ipairs(G9_MOD_IDS) do
+      local ex = g9ExportsFrom({ exports = bucket[id] }) or (type(bucket[id]) == "table" and bucket[id])
+      if type(ex) == "table" then return ex end
+    end
   end
   return nil
 end
@@ -102,7 +119,8 @@ function SpriteHelper.resolveSpeciesDef(gameData, species)
 
   if type(species) == "number" then
     for k, d in pairs(pokemon) do
-      if type(d) == "table" and (d.dex == species or d.id == species) then
+      if type(d) == "table" and (d.dex == species or d.id == species
+          or d.gen3Species == species or d.index == species) then
         return d, (type(k) == "string" and k) or d.species or d.name or d.id
       end
     end

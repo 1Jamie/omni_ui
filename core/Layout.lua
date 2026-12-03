@@ -139,6 +139,113 @@ function Layout.getContext(w, h, viewport)
   }
 end
 
+-- nil follows the device. Tests set true or false to pin a layout.
+Layout.handheldOverride = nil
+
+--- The scaled cart rectangle inside the window. Falls back to the full window
+--- when the engine did not report a game rect.
+function Layout.sceneFrame(vw, vh, viewport)
+  vw = tonumber(vw) or 800
+  vh = tonumber(vh) or 600
+  if type(viewport) ~= "table" then
+    return { x = 0, y = 0, w = vw, h = vh }
+  end
+  local w = tonumber(viewport.gameWidth) or vw
+  local h = tonumber(viewport.gameHeight) or vh
+  local x = tonumber(viewport.gameX) or 0
+  local y = tonumber(viewport.gameY) or 0
+  if w <= 0 then w = vw end
+  if h <= 0 then h = vh end
+  return { x = x, y = y, w = w, h = h }
+end
+
+--- Dialogue and battle follow the cart on a phone. Pause, box, and the other
+--- full screens stay on the window. A landscape desktop keeps the window
+--- layout even when the cart is letterboxed.
+function Layout.usesHandheldLayout(ctx, viewport)
+  if Layout.handheldOverride ~= nil then
+    return Layout.handheldOverride and true or false
+  end
+  if not ctx then
+    local vw = type(viewport) == "table" and viewport.width or nil
+    local vh = type(viewport) == "table" and viewport.height or nil
+    ctx = Layout.getContext(vw, vh, viewport)
+  end
+  if ctx.isPortrait then return true end
+  if love and love.system and love.system.getOS then
+    local ok, name = pcall(love.system.getOS)
+    if ok and (name == "Android" or name == "iOS") then return true end
+  end
+  if not (ctx.isCompact or ctx.isUltraCompact) then return false end
+  local frame = Layout.sceneFrame(ctx.width, ctx.height, viewport)
+  local insetX = math.max(frame.x, ctx.width - (frame.x + frame.w))
+  local insetY = math.max(frame.y, ctx.height - (frame.y + frame.h))
+  if insetX < 28 and insetY < 28 then return false end
+  local ok, controls = pcall(require, "src.core.TouchControls")
+  if not ok or type(controls) ~= "table" or type(controls.visible) ~= "function" then
+    return false
+  end
+  local okVis, vis = pcall(function() return controls:visible() end)
+  return okVis and vis and true or false
+end
+
+local TOUCH_ZONES = { "dpad", "a", "b", "start", "select", "l", "r", "hotbar" }
+
+--- Pixels the on-screen pad occupies. Zero when the pad is hidden, so a
+--- desktop frame never reserves space for it.
+function Layout.touchReserve()
+  local empty = { left = 0, right = 0, top = 0, bottom = 0 }
+  local ok, controls = pcall(require, "src.core.TouchControls")
+  if not ok or type(controls) ~= "table" or type(controls.visible) ~= "function" then
+    return empty
+  end
+  local okVis, vis = pcall(function() return controls:visible() end)
+  if not okVis or not vis then return empty end
+
+  local ww, wh = 0, 0
+  if love and love.graphics and love.graphics.getDimensions then
+    ww, wh = love.graphics.getDimensions()
+  end
+  wh = wh > 0 and wh or 1
+  ww = ww > 0 and ww or 1
+
+  local zones = controls.L
+  if type(zones) ~= "table" and type(controls.layout) == "function" then
+    local okL, layout = pcall(function() return controls:layout() end)
+    if okL and type(layout) == "table" then zones = layout end
+  end
+  if type(zones) ~= "table" then
+    empty.bottom = math.floor(wh * 0.22)
+    return empty
+  end
+
+  local clusterTop, clusterLeft, clusterRight = wh, ww, 0
+  local foundBottom, foundLeft, foundRight = false, false, false
+  for _, name in ipairs(TOUCH_ZONES) do
+    local zone = zones[name]
+    if type(zone) == "table" and zone.cx and zone.cy then
+      local halfW = (zone.w or 0) / 2
+      local halfH = (zone.h or zone.w or 0) / 2
+      if zone.cy > wh * 0.45 then
+        clusterTop = math.min(clusterTop, zone.cy - halfH)
+        foundBottom = true
+      end
+      if zone.cx < ww * 0.33 then
+        clusterLeft = math.min(clusterLeft, zone.cx + halfW)
+        foundLeft = true
+      end
+      if zone.cx > ww * 0.67 then
+        clusterRight = math.max(clusterRight, zone.cx - halfW)
+        foundRight = true
+      end
+    end
+  end
+  if foundBottom then empty.bottom = math.max(0, math.floor(wh - clusterTop + 6)) end
+  if foundLeft then empty.left = math.max(0, math.floor(clusterLeft + 6)) end
+  if foundRight then empty.right = math.max(0, math.floor(ww - clusterRight + 6)) end
+  return empty
+end
+
 function Layout.getFont(name, opts)
   opts = opts or {}
   local isCompact = opts.compact

@@ -136,6 +136,7 @@ local GEN3_TYPES = {
   [15] = "ICE",
   [16] = "DRAGON",
   [17] = "DARK",
+  [18] = "FAIRY",
 }
 
 local GEN3_GROWTH_RATES = {
@@ -367,8 +368,17 @@ function Gen3Adapter:normalizeMon(mon, index)
   if not speciesNum and okP and Pokemon and Pokemon.speciesOf then
     speciesNum = Pokemon.speciesOf(mon)
   end
+  if not speciesNum and okP and Pokemon and Pokemon.speciesFromName then
+    local rawName = mon.species or mon.speciesId or mon.name
+    if type(rawName) == "string" and rawName ~= "" then
+      speciesNum = Pokemon.speciesFromName(rawName)
+    end
+  end
   if not speciesNum and mon.raw then
     speciesNum = tonumber(mon.raw.species or mon.raw.speciesId)
+    if not speciesNum and okP and Pokemon and Pokemon.speciesFromName and type(mon.raw.species) == "string" then
+      speciesNum = Pokemon.speciesFromName(mon.raw.species)
+    end
   end
 
   -- 1. Egg Masking Contract
@@ -989,11 +999,15 @@ local function fillBattleSlot(slot, battler, data, side)
   local mon = battler and (battler.mon or battler.pokemon)
   if not mon then
     slot.active = false
+    slot.hudKey = tostring(side or "player")
+    slot.commanding = nil
     return
   end
   local speciesKey = mon.species or battler.species
   local def = data and data.pokemon and data.pokemon[speciesKey]
   slot.active = true
+  -- Distinct tween/layout id per field slot so same-species doubles don't collide.
+  slot.hudKey = tostring(side or "player")
   slot.species = speciesKey or "UNKNOWN"
   slot.name = gen3BattlerName(battler, mon, (def and def.name) or speciesKey)
   slot.level = mon.level or 1
@@ -1015,12 +1029,32 @@ local function fillBattleSlot(slot, battler, data, side)
   end
   slot.shownHp = math.max(0, tonumber(shown) or tonumber(mon.hp) or 0)
   slot.hpRatio = slot.maxHp > 0 and math.max(0, math.min(1, slot.shownHp / slot.maxHp)) or 0
-  slot.status = battler.shownStatus or mon.status
+  local rawStatus = battler.shownStatus or mon.status
+  if rawStatus and rawStatus ~= 0 and rawStatus ~= "" then
+    slot.status = rawStatus
+  else
+    slot.status = nil
+  end
   slot.shownStatus = battler.shownStatus
   slot.types = battler.curTypes or (def and def.types) or { "NORMAL" }
   slot.gender = mon.gender
   slot.ability = mon.ability or battler.ability or (def and def.ability)
-  slot.heldItem = mon.heldItem or mon.item or battler.item
+  -- ITEM_NONE is 0; Lua treats 0 as truthy so clear it before the HUD badge path.
+  local rawItem = mon.heldItem or mon.item or battler.item
+  if rawItem and rawItem ~= 0 and rawItem ~= "" then
+    if type(rawItem) == "number" then
+      local okItemsData, ItemsData = pcall(require, "src.core.game3.items_data")
+      if okItemsData and ItemsData then
+        slot.heldItem = ItemsData.displayName(rawItem) or ItemsData.keyOf(rawItem) or tostring(rawItem)
+      else
+        slot.heldItem = tostring(rawItem)
+      end
+    else
+      slot.heldItem = tostring(rawItem)
+    end
+  else
+    slot.heldItem = nil
+  end
   slot.exp = mon.exp or 0
   if Anim and Anim.displayExpRatio and (side == "player" or side == 0 or side == 2) then
     local expRatio = Anim.displayExpRatio(side, battler)
@@ -1082,16 +1116,28 @@ function Gen3Adapter:updateBattleInfo(outCache)
     cache.enemy2.active = false
   end
 
+  -- Empty field slots (fainted+withdrawn, never sent) are absent, not just hp 0.
+  local absent = battle.absent
+  if type(absent) == "table" then
+    if absent[0] then cache.player.active = false end
+    if absent[1] then cache.enemy.active = false end
+    if absent[2] then cache.player2.active = false end
+    if absent[3] then cache.enemy2.active = false end
+  end
+
   local playerParty = battle.playerParty
   if not playerParty and self.game then
     local session = self.game.session or self.game.save
     playerParty = session and (session.party or session.playerParty)
   end
   fillPartyBalls(cache.player, playerParty, playerParty and #playerParty, false)
+  -- Partner card shares the same party row; don't paint six empty pips.
+  cache.player2.partyBalls = cache.player.partyBalls
 
   local foeParty = battle.foeParty
   local foeCount = tonumber(battle.partySize) or (foeParty and #foeParty) or (cache.enemy.active and 1 or 0)
   fillPartyBalls(cache.enemy, foeParty, foeCount, true)
+  cache.enemy2.partyBalls = cache.enemy.partyBalls
 
   -- 3. Double Battle Detection & 2v2 Targets
   cache.isDouble = (battle.double == true or battle.isDouble == true or battle.isDoubleBattle == true or battle.battler3 ~= nil or (battlers and battlers[3] ~= nil))
@@ -1108,8 +1154,39 @@ function Gen3Adapter:updateBattleInfo(outCache)
     }
   end
 
-  -- 4. Sync Moves
-  local moves = pMon and pMon.moves or {}
+  -- Live fight / Ui first so doubles can pull moves from the commanding mon.
+  local liveFight = false
+  local okBattle, Battle = pcall(require, "src.core.game3.battle")
+  if okBattle and Battle and Battle.getState and Battle.getState() == battle then
+    liveFight = true
+  end
+  local Ui = liveFight and package.loaded["src.core.game3.battle.ui"] or nil
+  if liveFight and not Ui then
+    local okUi, loaded = pcall(require, "src.core.game3.battle.ui")
+    if okUi then Ui = loaded end
+  end
+
+  -- 4. Sync Moves from the battler currently picking a command (0 or 2 in doubles).
+  local actorMon = pMon
+  if liveFight and cache.isDouble and Ui then
+    local actor = nil
+    if type(Ui.activeBattlerObject) == "function" then
+      local okA, res = pcall(Ui.activeBattlerObject)
+      if okA then actor = res end
+    end
+    if not actor then
+      local activeId = Ui._active or 0
+      if activeId == 2 and battlers then
+        actor = battlers[2]
+      else
+        actor = pBattler
+      end
+    end
+    if actor then
+      actorMon = actor.mon or actor.pokemon or actorMon
+    end
+  end
+  local moves = actorMon and actorMon.moves or {}
   for i = 1, 4 do
     local slot = cache.moves[i]
     local mv = moves[i]
@@ -1120,7 +1197,7 @@ function Gen3Adapter:updateBattleInfo(outCache)
       slot.name = facts.name
       slot.type = facts.type
       slot.source = "gen3"
-      local curPP, maxPP = Gen3Adapter.resolveMovePp(pMon, i, mId)
+      local curPP, maxPP = Gen3Adapter.resolveMovePp(actorMon, i, mId)
       slot.pp = curPP
       slot.maxPP = maxPP
       slot.power = facts.power or 0
@@ -1149,16 +1226,6 @@ function Gen3Adapter:updateBattleInfo(outCache)
   end
 
   -- 5. Sync Phase & Selected Indices from the battle UI the engine is showing.
-  local liveFight = false
-  local okBattle, Battle = pcall(require, "src.core.game3.battle")
-  if okBattle and Battle and Battle.getState and Battle.getState() == battle then
-    liveFight = true
-  end
-  local Ui = liveFight and package.loaded["src.core.game3.battle.ui"] or nil
-  if liveFight and not Ui then
-    local okUi, loaded = pcall(require, "src.core.game3.battle.ui")
-    if okUi then Ui = loaded end
-  end
   local mode = Ui and Ui._mode
   if liveFight and mode == "moves" then
     cache.phase = "move_select"
@@ -1175,22 +1242,39 @@ function Gen3Adapter:updateBattleInfo(outCache)
   cache.selectedMove = (liveFight and Ui and Ui._moveIndex) or battle.menuIndex or 1
   cache.selectedTarget = battle.targetIndex or 1
 
+  if liveFight and cache.isDouble then
+    local activeId = (Ui and Ui._active) or 0
+    cache.player.commanding = (activeId == 0)
+    cache.player2.commanding = (activeId == 2)
+  else
+    cache.player.commanding = nil
+    cache.player2.commanding = nil
+  end
+
   -- Native party-ball trays stay until send-out. Hold Omni's battler cards
   -- until the native healthbox would appear; after that the trays are gone.
+  -- Partner boxes are keyed by numeric id 2/3 only ("player" aliases id 0).
+  -- No anim stage → show cards (unit mocks / early boot). Explicit
+  -- healthbox.visible == false still hides through intro.
   if liveFight then
     local function healthboxOut(side)
       local Anim = package.loaded["src.core.game3.battle.anim"]
-      if not (Anim and Anim.stage) then return false end
+      if not (Anim and Anim.stage) then return true end
       local ok, stage = pcall(Anim.stage)
       local boxes = ok and type(stage) == "table" and stage.healthbox
-      local hb = boxes and boxes[side]
+      if type(boxes) ~= "table" then return true end
+      local hb = boxes[side]
       return type(hb) == "table" and hb.visible == true
     end
     cache.enemyMonOut = healthboxOut("enemy") or healthboxOut(1)
     cache.playerMonOut = healthboxOut("player") or healthboxOut(0)
+    cache.player2MonOut = healthboxOut(2)
+    cache.enemy2MonOut = healthboxOut(3)
   else
     cache.enemyMonOut = true
     cache.playerMonOut = true
+    cache.player2MonOut = true
+    cache.enemy2MonOut = true
   end
 
   return cache
@@ -1609,6 +1693,13 @@ end
 -- Pokédex Normalization Layer (Gen 3)
 -- =========================================================================
 
+function Gen3Adapter.nationalDexMax()
+  local okDex, Dex = pcall(require, "src.core.game3.dex")
+  local n = okDex and Dex and tonumber(Dex.NATIONAL_MAX)
+  if n and n > 0 then return n end
+  return 386
+end
+
 function Gen3Adapter:getDex()
   local session = self:getSession()
   if session and session.dex then return session.dex end
@@ -1692,11 +1783,7 @@ function Gen3Adapter:resolveSpeciesId(speciesId)
   if type(speciesId) ~= "string" then return nil end
   local num = tonumber(speciesId)
   if num then
-    if num >= 252 and num <= 276 then
-      local sp = self:nationalToSpecies(num)
-      if sp then return sp end
-    end
-    return num
+    return self:resolveSpeciesId(num)
   end
 
   ensureIndexMaps()
@@ -1717,30 +1804,50 @@ end
 function Gen3Adapter:speciesToNational(speciesId)
   local sp = self:resolveSpeciesId(speciesId)
   if not sp then return nil end
-  ensureIndexMaps()
-  if _s2nMap[sp] then return _s2nMap[sp] end
+  local maxNat = Gen3Adapter.nationalDexMax()
   local okP, Pokemon = pcall(require, "src.core.game3.pokemon")
   if okP and Pokemon and Pokemon.national then
     local nat = Pokemon.national(sp)
-    if nat then return nat end
+    -- Emerald packs can lie both ways (252 <-> 387). With WoobleDex,
+    -- only trust pack nationals beyond 386 when the species is national+64.
+    if nat then
+      if nat <= 386 or (maxNat > 386 and sp == nat + 64) then
+        return nat
+      end
+    end
   end
+  ensureIndexMaps()
+  if _s2nMap[sp] then return _s2nMap[sp] end
   if sp <= 251 then return sp end
   if sp >= 277 and sp <= 411 then return sp - 25 end
+  -- WoobleDex base species sit at national + 64 (Turtwig 387 -> slot 451).
+  if maxNat > 386 and sp >= 451 and sp <= (maxNat + 64) then
+    return sp - 64
+  end
   return nil
 end
 
 function Gen3Adapter:nationalToSpecies(nationalNo)
   nationalNo = tonumber(nationalNo)
-  if not nationalNo or nationalNo < 1 or nationalNo > 386 then return nil end
+  if not nationalNo or nationalNo < 1 then return nil end
+  local maxNat = Gen3Adapter.nationalDexMax()
+  if nationalNo > maxNat then return nil end
+  -- With WoobleDex, nationals past Deoxys never come from the emerald cart
+  -- pack (those tables contain stray 387->252 style entries). Use +64.
+  if not (maxNat > 386 and nationalNo > 386) then
+    local okP, Pokemon = pcall(require, "src.core.game3.pokemon")
+    if okP and Pokemon and Pokemon.speciesFromNational then
+      local sp = Pokemon.speciesFromNational(nationalNo)
+      if sp then return sp end
+    end
+  end
   ensureIndexMaps()
   if _n2sMap[nationalNo] then return _n2sMap[nationalNo] end
-  local okP, Pokemon = pcall(require, "src.core.game3.pokemon")
-  if okP and Pokemon and Pokemon.speciesFromNational then
-    local sp = Pokemon.speciesFromNational(nationalNo)
-    if sp then return sp end
-  end
   if nationalNo <= 251 then return nationalNo end
   if nationalNo >= 252 and nationalNo <= 386 then return nationalNo + 25 end
+  if maxNat > 386 and nationalNo >= 387 then
+    return nationalNo + 64
+  end
   return nil
 end
 
@@ -1790,7 +1897,7 @@ function Gen3Adapter:hasSeen(speciesId)
   if okDex and Dex and Dex.isSeen then
     local ok, res = pcall(Dex.isSeen, dex, sp)
     if ok and res == true then return true end
-    if type(sp) == "number" and sp >= 1 and sp <= 386 then
+    if type(sp) == "number" and sp >= 1 and sp <= Gen3Adapter.nationalDexMax() then
       local natSp = self:nationalToSpecies(sp)
       if natSp and natSp ~= sp then
         local ok2, res2 = pcall(Dex.isSeen, dex, natSp)
@@ -1811,7 +1918,7 @@ function Gen3Adapter:hasCaught(speciesId)
   if okDex and Dex and Dex.isCaught then
     local ok, res = pcall(Dex.isCaught, dex, sp)
     if ok and res == true then return true end
-    if type(sp) == "number" and sp >= 1 and sp <= 386 then
+    if type(sp) == "number" and sp >= 1 and sp <= Gen3Adapter.nationalDexMax() then
       local natSp = self:nationalToSpecies(sp)
       if natSp and natSp ~= sp then
         local ok2, res2 = pcall(Dex.isCaught, dex, natSp)
@@ -1925,7 +2032,7 @@ function Gen3Adapter:getPokedexEntries(mode, searchType1, searchType2)
   local sortMode = mode or (self.region == "HOENN" and "HOENN" or "KANTO")
 
   if next(pokemon) == nil then
-    local count = (sortMode == "HOENN" or self.region == "HOENN") and 202 or (sortMode == "NATIONAL" and 386 or 151)
+    local count = (sortMode == "HOENN" or self.region == "HOENN") and 202 or (sortMode == "NATIONAL" and Gen3Adapter.nationalDexMax() or 151)
     for i = 1, count do
       local sp = (self.region == "HOENN") and self:regionalToSpecies(i) or (sortMode == "NATIONAL" and self:nationalToSpecies(i) or self:regionalToSpecies(i) or i)
       if sp then
@@ -2049,7 +2156,8 @@ function Gen3Adapter:getDexEntry(speciesId)
     [4] = "GROUND", [5] = "ROCK", [6] = "BUG", [7] = "GHOST",
     [8] = "STEEL", [9] = "???", [10] = "FIRE", [11] = "WATER",
     [12] = "GRASS", [13] = "ELECTRIC", [14] = "PSYCHIC", [15] = "ICE",
-    [16] = "DRAGON", [17] = "DARK",
+    [16] = "DRAGON",     [17] = "DARK",
+    [18] = "FAIRY",
   }
   local types = (def and def.types and #def.types > 0 and def.types) or nil
   if not types and type(sp) == "number" then

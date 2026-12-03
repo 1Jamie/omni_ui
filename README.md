@@ -1,10 +1,10 @@
-# OmniUI 0.5.0-beta
+# OmniUI 0.5.1
 
 A modern UI overhaul framework for Pokémon Gen 1-3 recompilations (Mod API v2), by **Good Girl Software**.
 
 OmniUI draws a unified overlay on the live engine stack. It does not fork menus. It reads the same states, hooks, and save data the carts already use, then redraws them.
 
-## 0.5.0-beta highlights
+## 0.5.1 highlights
 
 - **Full FireRed / LeafGreen screen coverage** across the shared Gen 1-3 UI (party, bag, summary, Pokédex, PC/storage, naming, options, shops, battle chrome, Hall of Fame, and the rest of the FRLG overlay set).
 - **Gen 1 bag classification** so Red/Blue/Yellow inventory maps into the shared pocket UI instead of a single undifferentiated list.
@@ -43,6 +43,8 @@ Themes live in [`mods/omni_ui/themes/`](themes/). Add a new theme by dropping a 
 - [`emerald.lua`](themes/emerald.lua) - Jade and forest tones with mint highlights.
 - [`cyber.lua`](themes/cyber.lua) - Neon cyan/magenta, left-docked pause menu.
 - [`classic.lua`](themes/classic.lua) - Monochrome Game Boy Pocket slate.
+- [`scarlet.lua`](themes/scarlet.lua) - Paldea: Scarlet. Cool white surfaces, navy text, coral-red accent.
+- [`violet.lua`](themes/violet.lua) - Paldea: Violet. Cool white surfaces, navy text, violet accent.
 
 ### Creating a declarative theme
 
@@ -313,7 +315,7 @@ if ui and ui.exports then
 end
 ```
 
-New content (species, icons, moves) should land in the engine registries / `pokemon.sprite` / `pokemon.icon` hooks. Omni's adapters and SpriteHelper pick them up on the next draw. You do not need a private Omni sprite table.
+New content (species, icons, moves) should land in the engine registries / `pokemon.sprite` / `pokemon.icon` hooks. Omni's adapters and SpriteHelper pick them up on the next draw. You do not need a private Omni sprite table. WoobleDex (`national_dex_gen3`) and WoobleSpritePack (`g9-battle-sprites-gen3`) go through those same seams: National Dex size follows `Dex.NATIONAL_MAX`, and party/summary art uses the pack's exports or Gen 3 `Pokemon.frontPic` / `Pokemon.icon`.
 
 ---
 

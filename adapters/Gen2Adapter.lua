@@ -558,14 +558,24 @@ function Gen2Adapter:getPlayerInfo()
   info.momShopping = (save.momShopping == true or (save.mom and save.mom.shopping == true))
 
   -- 3. RTC & Time-of-Day
+  -- weekdayName / daytimeLabel hit RomText; headless tests may not have the
+  -- day-name cache, so keep the RTC block from raising out of getPlayerInfo.
   local okClock, Clock = pcall(require, "src.core.gen2.Clock")
   local okPal, Palettes = pcall(require, "src.world.gen2.Palettes")
   local hour = (okClock and Clock and Clock.hour and Clock.hour(save)) or tonumber(os.date("%H")) or 10
   local minute = (okClock and Clock and Clock.minute and Clock.minute(save)) or tonumber(os.date("%M")) or 0
   local weekday = (okClock and Clock and Clock.weekday and Clock.weekday(save)) or tonumber(os.date("%w")) or 0
-  local dayName = (okClock and Clock and Clock.weekdayName and Clock.weekdayName(weekday + 1)) or "SUNDAY"
+  local dayName = "SUNDAY"
+  if okClock and Clock and Clock.weekdayName then
+    local okN, name = pcall(Clock.weekdayName, weekday + 1)
+    if okN and name then dayName = name end
+  end
   local timeOfDay = (okPal and Palettes and Palettes.clockDaytime and Palettes.clockDaytime(hour)) or "DAY"
-  local daytimeLabel = (okClock and Clock and Clock.daytimeLabel and Clock.daytimeLabel(hour)) or timeOfDay
+  local daytimeLabel = timeOfDay
+  if okClock and Clock and Clock.daytimeLabel then
+    local okD, label = pcall(Clock.daytimeLabel, hour)
+    if okD and label then daytimeLabel = label end
+  end
 
   info.rtc = {
     hour = hour,
@@ -768,12 +778,14 @@ function Gen2Adapter:updateBattleInfo(outCache)
     cache.player.hp = pMon.hp or (pBattler and pBattler.hp) or 0
     cache.player.shownPx = (pBattler and pBattler.shownPx) or (screen and screen.hudHpPixels and screen:hudHpPixels(pMon, "player")) or 0
     cache.player.hpRatio = cache.player.maxHp > 0 and math.max(0, math.min(1, cache.player.shownHp / cache.player.maxHp)) or 0
-    cache.player.status = (screen and screen.shownStatus and screen.shownStatus.player) or (pBattler and pBattler.shownStatus) or pMon.status
+    local rawStatus = (screen and screen.shownStatus and screen.shownStatus.player) or (pBattler and pBattler.shownStatus) or pMon.status
+    cache.player.status = (rawStatus and rawStatus ~= 0 and rawStatus ~= "") and rawStatus or nil
     cache.player.shownStatus = cache.player.status
     cache.player.types = (pBattler and pBattler.curTypes) or (pDef and pDef.types) or { "NORMAL" }
     cache.player.exp = pMon.exp or 0
     cache.player.gender = pMon.gender
-    cache.player.heldItem = pMon.item or pMon.heldItem
+    local rawItem = pMon.item or pMon.heldItem
+    cache.player.heldItem = (rawItem and rawItem ~= 0 and rawItem ~= "") and rawItem or nil
     cache.player.isShiny = pMon.isShiny or false
 
     -- Calculate expRatio
@@ -967,7 +979,15 @@ end
 
 function Gen2Adapter:getBoxName(boxId)
   local save = self.game and self.game.save
-  return Gen2Boxes.name(save, boxId or self:getCurrentBox())
+  local id = boxId or self:getCurrentBox()
+  local custom = save and save.boxNames and save.boxNames[id]
+  if type(custom) == "string" and custom ~= "" then return custom end
+  local ok, name = pcall(Gen2Boxes.name, save, id, self.game and self.game.data)
+  -- Headless RomText soft-fallback returns the label key; treat that as missing.
+  if ok and type(name) == "string" and name ~= "" and not tostring(name):find("SetDefaultBoxNames", 1, true) then
+    return name
+  end
+  return ("BOX%d"):format(tonumber(id) or 1)
 end
 
 function Gen2Adapter:setBoxName(boxId, name)

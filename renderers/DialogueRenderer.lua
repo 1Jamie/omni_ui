@@ -125,6 +125,55 @@ local function drawStarterPreview(game, theme, vw, vh, viewport)
   })
 end
 
+--- Where the speech card sits. Desktop uses the window. A phone sits the card
+--- on the cart rectangle, clear of the touch pad.
+function DialogueRenderer.boxFrame(vw, vh, theme, viewport, isTop)
+  vw = tonumber(vw) or 800
+  vh = tonumber(vh) or 600
+  theme = theme or Theme.get()
+  local ctx = Layout.getContext(vw, vh, viewport)
+  local dConf = (theme.layout and theme.layout.dialogue) or {
+    maxWidth = 740,
+    height = 114,
+    marginBottom = 24,
+  }
+  local dh = (ctx.isUltraCompact) and 92 or (dConf.height or 114)
+
+  if not Layout.usesHandheldLayout(ctx, viewport) then
+    local dw = math.min(vw - (ctx.isCompact and 16 or 36), dConf.maxWidth or 740)
+    local dx = math.floor((vw - dw) / 2)
+    local marginBottom = (ctx.isUltraCompact) and 8 or (ctx.isCompact and 14 or (dConf.marginBottom or 24))
+    local dy
+    if isTop then
+      dy = (ctx.safeInsetTop or 16) + (ctx.isPortrait and 8 or 12)
+    else
+      dy = ctx.isPortrait and math.min(vh - dh - 160, math.floor(vh * 0.44)) or (vh - dh - marginBottom)
+    end
+    return dx, dy, dw, dh, ctx
+  end
+
+  local frame = Layout.sceneFrame(vw, vh, viewport)
+  local touch = Layout.touchReserve()
+  local side = math.max(8, touch.left)
+  local sideR = math.max(8, touch.right)
+  local dw = math.min(frame.w - 12, vw - side - sideR, dConf.maxWidth or 740)
+  dw = math.max(160, dw)
+  local dx = math.floor(frame.x + (frame.w - dw) / 2)
+  dx = math.max(side, math.min(dx, vw - sideR - dw))
+  local dy
+  if isTop then
+    dy = frame.y + 8
+  else
+    dy = frame.y + frame.h - dh - 8
+  end
+  local minY = math.max(ctx.safeInsetTop or 0, touch.top)
+  local maxY = vh - dh - math.max(8, touch.bottom)
+  if maxY < minY then maxY = minY end
+  if dy < minY then dy = minY end
+  if dy > maxY then dy = maxY end
+  return dx, dy, dw, dh, ctx
+end
+
 function DialogueRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   if not state then return end
   theme = theme or Theme.get()
@@ -141,11 +190,6 @@ function DialogueRenderer.draw(game, state, vw, vh, theme, subState, viewport)
     nameplateMargin = 20,
   }
 
-  local dw = math.min(vw - (ctx.isCompact and 16 or 36), dConf.maxWidth or 740)
-  local dh = (ctx.isUltraCompact) and 92 or (dConf.height or 114)
-  local dx = math.floor((vw - dw) / 2)
-  local marginBottom = (ctx.isUltraCompact) and 8 or (ctx.isCompact and 14 or (dConf.marginBottom or 24))
-
   -- 1. Dynamic Vertical Box Auto-Flipping (Screen Occlusion Prevention)
   local isTopAnchor = false
   if state.anchor == "top" or state.isTop or state.top or (state.boxTy and state.boxTy <= 2) then
@@ -157,12 +201,8 @@ function DialogueRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   end
   if starterPreview() then isTopAnchor = false end
 
-  local dy
-  if isTopAnchor then
-    dy = (ctx.safeInsetTop or 16) + (ctx.isPortrait and 8 or 12)
-  else
-    dy = ctx.isPortrait and math.min(vh - dh - 160, math.floor(vh * 0.44)) or (vh - dh - marginBottom)
-  end
+  local dx, dy, dw, dh
+  dx, dy, dw, dh, ctx = DialogueRenderer.boxFrame(vw, vh, theme, viewport, isTopAnchor)
 
   -- Game3 Choice used as the primary overlay state (message already closed)
   -- has no pages — skip the empty speech card / "A Close" prompt.

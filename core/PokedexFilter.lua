@@ -230,8 +230,9 @@ function PokedexFilter.buildRows(game, state, adapter, opts)
         baseList = clamped
       end
     else
-      -- National Dex mode in Gen 3 (1..386)
-      local maxNat = isNatUnlocked and 386 or (isHoenn and 202 or 151)
+      -- National Dex mode in Gen 3 (cart 386, or WoobleDex 1025)
+      local natCap = (adapter and adapter.nationalDexMax and adapter.nationalDexMax()) or 386
+      local maxNat = isNatUnlocked and natCap or (isHoenn and 202 or 151)
       local maxSeen = 1
       for natNo = 1, maxNat do
         local sp = adapter:nationalToSpecies(natNo) or natNo
