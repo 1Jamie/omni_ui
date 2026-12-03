@@ -1614,7 +1614,7 @@ for _, filePath in ipairs(themeFiles) do
 end
 
 -- C. Verification of Theme Diversity & Custom Composition Execution
-local testThemes = { "dark-modern", "cyber", "emerald", "classic", "kanto", "catppuccin", "scarlet", "violet" }
+local testThemes = { "dark-modern", "cyber", "emerald", "classic", "kanto", "catppuccin" }
 for _, themeId in ipairs(testThemes) do
   Theme.setTheme(themeId)
   local t = Theme.get()
@@ -2531,7 +2531,7 @@ do
 
   -- 3. EvolutionRenderer verification
   testEvoState.cancelable = true
-  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin" }) do
     Theme.setTheme(themeId, 0)
     local t = Theme.get()
     local okEvo = pcall(EvolutionRenderer.draw, specGame, testEvoState, 800, 600, t, nil, 0.5)
@@ -2539,7 +2539,7 @@ do
   end
 
   -- 4. HallOfFameRenderer verification (Mon view & Player Finale)
-  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin" }) do
     Theme.setTheme(themeId, 0)
     local t = Theme.get()
     -- Test Pokémon victory plaque
@@ -2558,7 +2558,7 @@ do
   testLeaguePcState.teams = specGame.save.hallOfFame
   testLeaguePcState.teamIndex = 2 -- Point to team with invalid custom species to test defensive fallback
   testLeaguePcState.monIndex = 1
-  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin" }) do
     Theme.setTheme(themeId, 0)
     local t = Theme.get()
     local okLeaguePc = pcall(LeaguePcRenderer.draw, specGame, testLeaguePcState, 800, 600, t, nil, 1.0)
@@ -2566,7 +2566,7 @@ do
   end
 
   -- 6. DiplomaRenderer verification (Dedicated canvas segregation & commemorative plaque)
-  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin" }) do
     Theme.setTheme(themeId, 0)
     local t = Theme.get()
     local okDiploma = pcall(DiplomaRenderer.draw, specGame, testDiplomaState, 800, 600, t, nil, 1.0)
@@ -2588,7 +2588,7 @@ do
     { name = "INDIGO PLATEAU", id = "INDIGO_PLATEAU", x = 10, y = 20 },
   }
   testFlyState.cursor = 1
-  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "classic", "cyber", "emerald", "kanto", "catppuccin" }) do
     Theme.setTheme(themeId, 0)
     local t = Theme.get()
     local okFly = pcall(FlyMenuRenderer.draw, specGame, testFlyState, 800, 600, t, nil, 1.0)
@@ -8096,7 +8096,7 @@ end)()
     footer = "No Old/Good Rod.",
   }
 
-  for _, themeId in ipairs({ "dark", "kanto", "emerald", "cyber", "classic", "catppuccin", "scarlet", "violet" }) do
+  for _, themeId in ipairs({ "dark", "kanto", "emerald", "cyber", "classic", "catppuccin" }) do
     Theme.setTheme(themeId)
     local curTheme = Theme.get()
 

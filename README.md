@@ -43,8 +43,6 @@ Themes live in [`mods/omni_ui/themes/`](themes/). Add a new theme by dropping a 
 - [`emerald.lua`](themes/emerald.lua) - Jade and forest tones with mint highlights.
 - [`cyber.lua`](themes/cyber.lua) - Neon cyan/magenta, left-docked pause menu.
 - [`classic.lua`](themes/classic.lua) - Monochrome Game Boy Pocket slate.
-- [`scarlet.lua`](themes/scarlet.lua) - Paldea: Scarlet. Cool white surfaces, navy text, coral-red accent.
-- [`violet.lua`](themes/violet.lua) - Paldea: Violet. Cool white surfaces, navy text, violet accent.
 
 ### Creating a declarative theme
 

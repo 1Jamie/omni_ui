@@ -234,7 +234,7 @@ function Theme.create(def)
 end
 
 Theme.DEFAULT_ID = "dark-modern"
-local THEME_ALIASES = { dark = "dark-modern", paldea = "scarlet" }
+local THEME_ALIASES = { dark = "dark-modern" }
 
 function Theme.resolveId(id)
   if id == nil or id == "" then return Theme.DEFAULT_ID end
@@ -291,7 +291,7 @@ function Theme.loadThemesDirectory(dirPath)
   end
 
   -- 2. Fallback / ensure standard default themes are required
-  local defaults = { "dark", "kanto", "emerald", "cyber", "classic", "catppuccin", "scarlet", "violet" }
+  local defaults = { "dark", "kanto", "emerald", "cyber", "classic", "catppuccin" }
   for _, name in ipairs(defaults) do
     if not Theme.REGISTRY[name] then
       local ok, themeDef = pcall(require, "mods.omni_ui.themes." .. name)
@@ -475,7 +475,7 @@ Theme.PALETTES = Theme.REGISTRY
 function Theme.list()
   local list = {}
   local seen = {}
-  local preferred = { "dark-modern", "classic", "emerald", "kanto", "cyber", "catppuccin", "scarlet", "violet" }
+  local preferred = { "dark-modern", "classic", "emerald", "kanto", "cyber", "catppuccin" }
   for _, id in ipairs(preferred) do
     local resolved = Theme.resolveId(id)
     if Theme.REGISTRY[resolved] and not seen[resolved] then
