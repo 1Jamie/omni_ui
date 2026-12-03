@@ -125,18 +125,13 @@ end
 -- floating deck over the themed stage.
 function BattleRenderer.consoleBand(game, viewport, vw, vh)
   if BattleRenderer.usesThemedStage(game) then return nil end
-  vw = tonumber(vw) or 800
-  vh = tonumber(vh) or 600
-  local gx = (type(viewport) == "table" and tonumber(viewport.gameX)) or 0
-  local gy = (type(viewport) == "table" and tonumber(viewport.gameY)) or 0
-  local gw = (type(viewport) == "table" and tonumber(viewport.gameWidth)) or vw
-  local gh = (type(viewport) == "table" and tonumber(viewport.gameHeight)) or vh
-  local y = gy + math.floor(gh * 112 / 160)
+  local frame = Layout.sceneFrame(vw, vh, viewport)
+  local y = frame.y + math.floor(frame.h * 112 / 160)
   return {
-    x = gx,
+    x = frame.x,
     y = y,
-    w = gw,
-    h = math.max(1, (gy + gh) - y),
+    w = frame.w,
+    h = math.max(1, (frame.y + frame.h) - y),
   }
 end
 
@@ -708,6 +703,7 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
   local touch = Layout.touchReserve()
   local safeTop = math.max(ctx.safeInsetTop or 0, touch.top or 0)
   local bottomLimit = vh - math.max(8, touch.bottom or 0)
+  local maxBottom = (frame.cut and frame.viewY and frame.viewH) and (frame.viewY + frame.viewH) or bottomLimit
   local hudH = ctx.isUltraCompact and 52 or 62
   local playerHudH = ctx.isUltraCompact and 72 or 76
   local hudW = math.min(260, math.max(150, math.floor(frame.w * 0.46)))
@@ -718,16 +714,15 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
   local bandY = (nativeBand and nativeBand.y) or (frame.y + math.floor(frame.h * (ctx.isPortrait and 112 or 96) / (ctx.isPortrait and 160 or 144)))
   if nativeBand then
     -- Gen 3 keeps the GBA stage above nativeBand and leaves a black void inside
-    -- nativeBand. Always cover nativeBand flush at nativeBand.y, and never push
-    -- upward over the Pokémon sprites.
+    -- nativeBand. Always cover nativeBand flush at nativeBand.y, and expand
+    -- downward into available space without pushing over the Pokémon sprites.
     deckX = nativeBand.x
     deckW = nativeBand.w
     deckY = nativeBand.y
     if ctx.isPortrait then
-      local room = math.max(nativeBand.h, bottomLimit - deckY)
-      deckH = math.max(nativeBand.h, math.min(180, room))
+      deckH = math.max(nativeBand.h, math.min(220, maxBottom - deckY))
     else
-      deckH = nativeBand.h
+      deckH = math.max(nativeBand.h, math.min(150, maxBottom - deckY))
     end
   elseif ctx.isPortrait then
     deckW = math.max(160, vw - 16)
@@ -768,7 +763,9 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
   playerHudX = math.max((touch.left or 0) + 8, math.min(playerHudX, rightLimit))
   local playerHudY = deckY - playerHudH - 8
   if playerHudY < oppY + hudH + 4 then
-    playerHudY = oppY + hudH + 4
+    if oppY >= frame.y or (oppY + hudH + 4) <= (deckY - playerHudH) then
+      playerHudY = oppY + hudH + 4
+    end
   end
 
   return {
@@ -795,10 +792,8 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
 
   local ctx = Layout.getContext(vw, vh, viewport)
 
-  local gx = (viewport and viewport.gameX) or 0
-  local gy = (viewport and viewport.gameY) or 0
-  local gw = (viewport and viewport.gameWidth) or vw
-  local gh = (viewport and viewport.gameHeight) or vh
+  local frame = Layout.sceneFrame(vw, vh, viewport)
+  local gx, gy, gw, gh = frame.x, frame.y, frame.w, frame.h
 
   local hudW, hudH, playerHudH, deckMargin
   local deckX, deckY, totalDeckW, deckH
@@ -974,8 +969,9 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
         radius = 0,
       })
     end
-    local pad = nativeBand and 10 or 0
-    local gap = nativeBand and 14 or 12
+    local compactDeck = deckH < 130
+    local pad = nativeBand and (compactDeck and 6 or 10) or 0
+    local gap = nativeBand and (compactDeck and 6 or 14) or 12
     local cx = deckX + pad
     local cy = deckY + pad
     local cw = totalDeckW - pad * 2
@@ -983,7 +979,7 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
     if ctx.isPortrait and totalDeckW < 520 then
       -- Portrait Reflowed Stacked Console Deck
       local isMoveSel = (battleInfo.phase == "move_select")
-      local infoH = isMoveSel and (nativeBand and 64 or 38) or 32
+      local infoH = isMoveSel and (nativeBand and 64 or 38) or (compactDeck and 26 or 32)
       local matrixY = cy + infoH + gap
       local matrixH = ch - infoH - gap
       if Layout.usesHandheldLayout(ctx, viewport) and isMoveSel then

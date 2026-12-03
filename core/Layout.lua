@@ -142,11 +142,36 @@ end
 -- nil follows the device. Tests set true or false to pin a layout.
 Layout.handheldOverride = nil
 
---- The scaled cart rectangle inside the window. Falls back to the full window
---- when the engine did not report a game rect.
+--- The scaled cart rectangle inside the window. Syncs with Renderer:frameRects()
+--- at live runtime so ScreenPosition, Playfield.cutout, and DPI scaling match
+--- the rendered GBA/GB frame; falls back to viewport.game* or the full window.
 function Layout.sceneFrame(vw, vh, viewport)
   vw = tonumber(vw) or 800
   vh = tonumber(vh) or 600
+  if Layout.handheldOverride == nil then
+    local Renderer = package.loaded["src.render.Renderer"]
+    local Display = package.loaded["src.core.game3.display"]
+    if type(Renderer) == "table" and Renderer.canvas ~= nil
+       and type(Renderer.frameRects) == "function"
+       and not (type(Display) == "table" and Display.planesBroken) then
+      local ok, R = pcall(Renderer.frameRects, Renderer)
+      if ok and type(R) == "table" and R.ww and R.wh
+         and math.abs(R.ww - vw) <= 1 and math.abs(R.wh - vh) <= 1
+         and R.uvpw and R.uvpw > 0 and R.uvph and R.uvph > 0 then
+        return {
+          x = R.uox,
+          y = R.uoy,
+          w = R.uvpw,
+          h = R.uvph,
+          viewX = R.vux,
+          viewY = R.vuy,
+          viewW = R.vuw,
+          viewH = R.vuh,
+          cut = R.cut and true or false,
+        }
+      end
+    end
+  end
   if type(viewport) ~= "table" then
     return { x = 0, y = 0, w = vw, h = vh }
   end
@@ -156,7 +181,16 @@ function Layout.sceneFrame(vw, vh, viewport)
   local y = tonumber(viewport.gameY) or 0
   if w <= 0 then w = vw end
   if h <= 0 then h = vh end
-  return { x = x, y = y, w = w, h = h }
+  return {
+    x = x,
+    y = y,
+    w = w,
+    h = h,
+    viewX = tonumber(viewport.viewX),
+    viewY = tonumber(viewport.viewY),
+    viewW = tonumber(viewport.viewWidth),
+    viewH = tonumber(viewport.viewHeight),
+  }
 end
 
 --- Dialogue and battle follow the cart on a phone. Pause, box, and the other

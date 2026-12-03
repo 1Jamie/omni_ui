@@ -2934,7 +2934,7 @@ do
   T.eq(land.deckX, 120, "Landscape battle console lines up with the cart")
   T.eq(land.deckW, 520, "Landscape Gen 3 battle console fills nativeBand width")
   T.eq(land.deckY, landBand.y, "Landscape Gen 3 battle console stays flush at nativeBand Y")
-  T.eq(land.deckH, landBand.h, "Landscape Gen 3 battle console covers full nativeBand height")
+  T.eq(land.deckH >= landBand.h, true, "Landscape Gen 3 battle console covers full nativeBand height")
   T.eq(land.playerHudX, 120 + 520 - land.hudW - 8, "Landscape player HUD uses the cart edge, not the window")
 
   -- Doubles HUD placement: portrait, landscape cart, desktop, ultra-narrow stack.
@@ -3001,6 +3001,36 @@ do
   T.eq(grown.stats.speed, 22, "Gen 3 spe maps onto speed")
   T.eq(grown._prevStats.attack, 24, "Gen 3 previous attack is kept for the gain")
   T.eq(grown.maxHp, 26, "Gen 3 max HP is the new value")
+
+  ;(function(BattleRenderer, Layout, T)
+    local prevRenderer = package.loaded["src.render.Renderer"]
+    local prevDisplay = package.loaded["src.core.game3.display"]
+    Layout.handheldOverride = nil
+    package.loaded["src.core.game3.display"] = { planesBroken = false }
+    package.loaded["src.render.Renderer"] = {
+      canvas = {},
+      frameRects = function()
+        return {
+          ww = 390, wh = 844,
+          uox = 15, uoy = 302, uvpw = 360, uvph = 240,
+          vux = 0, vuy = 0, vuw = 390, vuh = 844,
+          cut = false,
+        }
+      end,
+    }
+    local staleVp = { width = 390, height = 844, gameX = 15, gameY = 120, gameWidth = 360, gameHeight = 240 }
+    local synced = Layout.sceneFrame(390, 844, staleVp)
+    T.eq(synced.x, 15, "sceneFrame syncs X with Renderer:frameRects()")
+    T.eq(synced.y, 302, "sceneFrame syncs Y with Renderer:frameRects() over stale Display.fit")
+    T.eq(synced.w, 360, "sceneFrame syncs width with Renderer:frameRects()")
+    T.eq(synced.h, 240, "sceneFrame syncs height with Renderer:frameRects()")
+    local band = BattleRenderer.consoleBand({ gameVersion = "firered" }, staleVp, 390, 844)
+    T.eq(band.y, 302 + math.floor(240 * 112 / 160), "consoleBand tracks Renderer:frameRects() uoy")
+    T.eq(band.h, 240 - math.floor(240 * 112 / 160), "consoleBand covers the bottom 48/160 of the synced frame")
+    package.loaded["src.render.Renderer"] = prevRenderer
+    package.loaded["src.core.game3.display"] = prevDisplay
+  end)(BattleRenderer, Layout, T)
+
   Layout.handheldOverride = prevHandheld
 end
 
