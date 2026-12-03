@@ -219,24 +219,36 @@ function Layout.touchReserve()
     return empty
   end
 
-  local clusterTop, clusterLeft, clusterRight = wh, ww, 0
+  local isPortrait = wh > ww
+  local clusterTop, clusterLeft, clusterRight = wh, 0, ww
   local foundBottom, foundLeft, foundRight = false, false, false
   for _, name in ipairs(TOUCH_ZONES) do
     local zone = zones[name]
     if type(zone) == "table" and zone.cx and zone.cy then
       local halfW = (zone.w or 0) / 2
       local halfH = (zone.h or zone.w or 0) / 2
-      if zone.cy > wh * 0.45 then
-        clusterTop = math.min(clusterTop, zone.cy - halfH)
-        foundBottom = true
-      end
-      if zone.cx < ww * 0.33 then
-        clusterLeft = math.min(clusterLeft, zone.cx + halfW)
-        foundLeft = true
-      end
-      if zone.cx > ww * 0.67 then
-        clusterRight = math.max(clusterRight, zone.cx - halfW)
-        foundRight = true
+      if isPortrait then
+        -- Portrait controls sit in the bottom band below the cart; they
+        -- reserve bottom height, not the cart's left/right edges.
+        if zone.cy > wh * 0.45 then
+          clusterTop = math.min(clusterTop, zone.cy - halfH)
+          foundBottom = true
+        end
+      else
+        -- Landscape controls flank the cart on the left and right; only
+        -- center-band controls reserve bottom height.
+        if zone.cy > wh * 0.45 and zone.cx >= ww * 0.28 and zone.cx <= ww * 0.72 then
+          clusterTop = math.min(clusterTop, zone.cy - halfH)
+          foundBottom = true
+        end
+        if zone.cx < ww * 0.33 then
+          clusterLeft = math.max(clusterLeft, zone.cx + halfW)
+          foundLeft = true
+        end
+        if zone.cx > ww * 0.67 then
+          clusterRight = math.min(clusterRight, zone.cx - halfW)
+          foundRight = true
+        end
       end
     end
   end

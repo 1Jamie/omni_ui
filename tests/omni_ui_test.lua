@@ -2914,19 +2914,27 @@ do
 
   local BattleRenderer = require("mods.omni_ui.renderers.BattleRenderer")
   local phoneCtx = Layout.getContext(390, 844, phoneVp)
-  local geo = BattleRenderer.handheldGeometry(nil, phoneCtx, phoneVp, 390, 844, {
+  local phoneBand = {
     x = 0, y = 280 + math.floor(351 * 112 / 160), w = 390, h = 351 - math.floor(351 * 112 / 160),
-  })
-  T.eq(geo.deckY >= 280, true, "Portrait battle console covers the cart textbox or sits under it")
+  }
+  local geo = BattleRenderer.handheldGeometry(nil, phoneCtx, phoneVp, 390, 844, phoneBand)
+  T.eq(geo.deckX, phoneBand.x, "Portrait Gen 3 battle console fills nativeBand X")
+  T.eq(geo.deckW, phoneBand.w, "Portrait Gen 3 battle console fills nativeBand width")
+  T.eq(geo.deckY, phoneBand.y, "Portrait Gen 3 battle console stays flush at nativeBand Y")
+  T.eq(geo.deckH >= phoneBand.h, true, "Portrait Gen 3 battle console covers full nativeBand height")
   T.eq(geo.oppY < 280, true, "Portrait foe HUD uses the letterbox above the cart")
   T.eq(geo.playerHudX + geo.hudW <= 390, true, "Portrait player HUD stays on screen")
 
   local landVp = { width = 844, height = 390, gameX = 120, gameY = 20, gameWidth = 520, gameHeight = 347 }
   local landCtx = Layout.getContext(844, 390, landVp)
-  local land = BattleRenderer.handheldGeometry(nil, landCtx, landVp, 844, 390, {
+  local landBand = {
     x = 120, y = 20 + math.floor(347 * 112 / 160), w = 520, h = 347 - math.floor(347 * 112 / 160),
-  })
+  }
+  local land = BattleRenderer.handheldGeometry(nil, landCtx, landVp, 844, 390, landBand)
   T.eq(land.deckX, 120, "Landscape battle console lines up with the cart")
+  T.eq(land.deckW, 520, "Landscape Gen 3 battle console fills nativeBand width")
+  T.eq(land.deckY, landBand.y, "Landscape Gen 3 battle console stays flush at nativeBand Y")
+  T.eq(land.deckH, landBand.h, "Landscape Gen 3 battle console covers full nativeBand height")
   T.eq(land.playerHudX, 120 + 520 - land.hudW - 8, "Landscape player HUD uses the cart edge, not the window")
 
   -- Doubles HUD placement: portrait, landscape cart, desktop, ultra-narrow stack.

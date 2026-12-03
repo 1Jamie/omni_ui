@@ -391,7 +391,8 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
   end
 
   -- 3. Health Bar Meter. hudKey keeps same-species doubles from sharing a tween.
-  local barY = y + 28
+  local compactHud = (h <= 72)
+  local barY = y + (compactHud and 25 or 28)
   local barW = w - 28
   local maxHp = math.max(1, player.maxHp or 1)
   local tweenId = tostring(player.hudKey or "player") .. ":" .. tostring(player.species or player.name or "")
@@ -402,10 +403,10 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
 
   -- 4. HP Numbers ("HP 78 / 78")
   local hpStr = ("HP  %d / %d"):format(curHp, maxHp)
-  Layout.drawText(hpStr, x + 14, barY + 11, { font = "tiny", color = theme.colors.heading, bold = true })
+  Layout.drawText(hpStr, x + 14, barY + (compactHud and 9 or 11), { font = "tiny", color = theme.colors.heading, bold = true })
 
   -- EXP Progress Bar
-  local expY = barY + 25
+  local expY = barY + (compactHud and 22 or 25)
   local expRatio = player.expRatio or 0.5
   Layout.drawProgressBar(x + 14, expY, barW, 3, math.floor(expRatio * 100), 100, {
     color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
@@ -413,7 +414,7 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme)
   })
 
   -- 5. Party Ball indicators
-  BattleRenderer.drawPartyBalls(x + 14, y + h - 14, player.partyBalls, theme)
+  BattleRenderer.drawPartyBalls(x + 14, y + h - (compactHud and 12 or 14), player.partyBalls, theme)
 
   -- 6. Sandboxed Modder Custom Badges
   for idx, badgeDef in ipairs(BattleRenderer.customBadges) do
@@ -503,14 +504,16 @@ function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, t
       local fullName = prefix .. tostring(mv.name or mv.id):upper()
 
       local maxNameW = cardW - 20
-      local moveFont = tall and "headline" or "button"
+      local compactCard = cardH < 52
+      local moveFont = tall and "headline" or (compactCard and "caption" or "button")
       if Layout.textWidth(fullName, moveFont) > maxNameW then
-        moveFont = "button"
-        if Layout.textWidth(fullName, "button") > maxNameW then
-          moveFont = "caption"
+        moveFont = compactCard and "tiny" or "button"
+        if Layout.textWidth(fullName, moveFont) > maxNameW then
+          moveFont = compactCard and "tiny" or "caption"
         end
       end
-      local nameY = cy + 8
+      local padV = compactCard and 4 or 8
+      local nameY = cy + padV
       Layout.drawText(fullName, cx + 10, nameY, {
         font = moveFont,
         color = nameColor,
@@ -523,10 +526,10 @@ function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, t
       local pwrStr = MoveDatabase.getPowerString(mv)
       local statFont = tall and "caption" or "tiny"
       local badgeFont = tall and "caption" or "tiny"
-      local badgeH = tall and 18 or 16
-      local badgeW = Layout.textWidth(tName, badgeFont) + 14
+      local badgeH = tall and 18 or (compactCard and 14 or 16)
+      local badgeW = Layout.textWidth(tName, badgeFont) + (compactCard and 10 or 14)
       local ppH = Layout.textHeight(statFont)
-      local ppY = cy + cardH - ppH - 8
+      local ppY = cy + cardH - ppH - padV
       local metaY = nameY + Layout.textHeight(moveFont) + 6
 
       if metaY + badgeH + 4 < ppY then
@@ -540,8 +543,8 @@ function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, t
           color = theme.colors.textDim,
           bold = true,
         })
-      else
-        Widgets.drawTypeBadge(tName, cx + cardW - badgeW - 8, ppY, {
+      elseif 10 + Layout.textWidth(ppStr, statFont) + 6 + badgeW <= cardW - 6 then
+        Widgets.drawTypeBadge(tName, cx + cardW - badgeW - 6, ppY, {
           width = badgeW,
           height = badgeH,
           font = badgeFont,
@@ -706,20 +709,32 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
   local safeTop = math.max(ctx.safeInsetTop or 0, touch.top or 0)
   local bottomLimit = vh - math.max(8, touch.bottom or 0)
   local hudH = ctx.isUltraCompact and 52 or 62
-  local playerHudH = ctx.isUltraCompact and 64 or 76
+  local playerHudH = ctx.isUltraCompact and 72 or 76
   local hudW = math.min(260, math.max(150, math.floor(frame.w * 0.46)))
   local sideRoom = vw - (touch.left or 0) - (touch.right or 0) - 16
   if sideRoom > 80 then hudW = math.min(hudW, sideRoom) end
 
   local deckX, deckY, deckW, deckH
   local bandY = (nativeBand and nativeBand.y) or (frame.y + math.floor(frame.h * (ctx.isPortrait and 112 or 96) / (ctx.isPortrait and 160 or 144)))
-  if ctx.isPortrait then
-    deckW = math.max(160, vw - (touch.left or 0) - (touch.right or 0) - 12)
-    deckX = (touch.left or 0) + math.floor((vw - (touch.left or 0) - (touch.right or 0) - deckW) / 2)
-    -- Cover the cart textbox, then continue into the letterbox under it.
+  if nativeBand then
+    -- Gen 3 keeps the GBA stage above nativeBand and leaves a black void inside
+    -- nativeBand. Always cover nativeBand flush at nativeBand.y, and never push
+    -- upward over the Pokémon sprites.
+    deckX = nativeBand.x
+    deckW = nativeBand.w
+    deckY = nativeBand.y
+    if ctx.isPortrait then
+      local room = math.max(nativeBand.h, bottomLimit - deckY)
+      deckH = math.max(nativeBand.h, math.min(180, room))
+    else
+      deckH = nativeBand.h
+    end
+  elseif ctx.isPortrait then
+    deckW = math.max(160, vw - 16)
+    deckX = math.floor((vw - deckW) / 2)
     deckY = math.max(safeTop, math.min(bandY, bottomLimit - 96))
     deckH = bottomLimit - deckY
-    if deckH > 240 then deckH = 240 end
+    if deckH > 220 then deckH = 220 end
     if deckH < 96 then
       deckH = math.min(188, math.max(96, bottomLimit - safeTop))
       deckY = bottomLimit - deckH
@@ -729,7 +744,7 @@ function BattleRenderer.handheldGeometry(game, ctx, viewport, vw, vh, nativeBand
     deckX = frame.x
     deckY = math.max(safeTop, bandY)
     local room = math.max(72, bottomLimit - deckY)
-    local bandH = nativeBand and nativeBand.h or math.floor(frame.h * 48 / 144)
+    local bandH = math.floor(frame.h * 48 / 144)
     deckH = math.min(room, math.max(bandH, 150))
     local maxTop = frame.y + math.floor(frame.h * 0.42)
     if deckY < maxTop then
@@ -993,22 +1008,22 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
         if curMove and curMove.id and curMove.id ~= "" then
           local curMdef = MoveDatabase.getMoveDef(curMove.id, curMove, game)
           local moveName = tostring(curMove.name or (curMdef and curMdef.name) or curMove.id):upper()
-          Layout.drawText(moveName, cx + 12, cy + 8, {
-            font = "button",
-            color = theme.colors.heading,
-            bold = true,
-            width = math.floor(cw * 0.46),
-          })
           local pwrStr = MoveDatabase.getPowerString(curMdef)
           local accStr = MoveDatabase.getAccuracyString(curMdef)
           local statText = "PWR " .. pwrStr .. "  ACC " .. accStr
           local statW = Layout.textWidth(statText, "caption")
+          Layout.drawText(moveName, cx + 12, cy + 8, {
+            font = "button",
+            color = theme.colors.heading,
+            bold = true,
+            width = math.max(60, cw - statW - 28),
+          })
           Layout.drawText(statText, cx + cw - statW - 12, cy + 10, {
             font = "caption",
             color = theme.colors.textDim,
             bold = true,
           })
-          if infoH >= 56 then
+          if infoH >= 56 and cy + 34 + Layout.textHeight("caption") <= cy + infoH - 4 then
             local descText = MoveDatabase.getDescription(curMove.id, curMdef, game)
             Layout.drawText(descText, cx + 12, cy + 34, {
               font = "caption",
@@ -1082,45 +1097,81 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
         })
 
         if moveName then
-          local y = infoY + 14
-          Layout.drawText(moveName, cx + 16, y, {
-            font = "title",
-            color = theme.colors.heading,
-            bold = true,
-            width = msgDeckW - 32,
-          })
-          y = y + Layout.textHeight("title") + 8
+          local compactInfo = infoH < 120
+          local y = infoY + (compactInfo and 8 or 14)
+          local titleFont = compactInfo and "button" or "title"
+          local statText = "PWR " .. pwrStr .. (compactInfo and "  ACC " or "    ACC ") .. accStr
+          if compactInfo then
+            local statW = Layout.textWidth(statText, "tiny")
+            Layout.drawText(moveName, cx + 12, y, {
+              font = titleFont,
+              color = theme.colors.heading,
+              bold = true,
+              width = math.max(60, msgDeckW - statW - 32),
+            })
+            Layout.drawText(statText, cx + msgDeckW - statW - 12, y + 2, {
+              font = "tiny",
+              color = theme.colors.textDim,
+              bold = true,
+            })
+            y = y + Layout.textHeight(titleFont) + 6
+          else
+            Layout.drawText(moveName, cx + 16, y, {
+              font = titleFont,
+              color = theme.colors.heading,
+              bold = true,
+              width = msgDeckW - 32,
+            })
+            y = y + Layout.textHeight(titleFont) + 8
+          end
 
-          local bw = Widgets.drawTypeBadge(moveType, cx + 16, y, {
-            height = 20,
-            font = "caption",
+          local badgeFont = compactInfo and "tiny" or "caption"
+          local badgeH = compactInfo and 16 or 20
+          local padX = compactInfo and 12 or 16
+          local bw = Widgets.drawTypeBadge(moveType, cx + padX, y, {
+            height = badgeH,
+            font = badgeFont,
           })
           local catKind = (category == "PHYSICAL" and "warn") or (category == "SPECIAL" and "accent") or "ghost"
-          Layout.drawBadge(cx + 24 + bw, y, category, {
+          Layout.drawBadge(cx + padX + 8 + bw, y, category, {
             kind = catKind,
-            font = "caption",
-            height = 20,
+            font = badgeFont,
+            height = badgeH,
           })
-          y = y + 28
-          Layout.drawText("PWR " .. pwrStr .. "    ACC " .. accStr, cx + 16, y, {
-            font = "caption",
-            color = theme.colors.textDim,
-            bold = true,
-          })
-          y = y + 24
-          if showTag then
-            Layout.drawBadge(cx + 16, y, showTag, {
-              kind = "good",
+          y = y + badgeH + (compactInfo and 6 or 8)
+          if not compactInfo then
+            Layout.drawText(statText, cx + padX, y, {
               font = "caption",
-              height = 20,
+              color = theme.colors.textDim,
+              bold = true,
             })
-            y = y + 28
+            y = y + 24
+          end
+          if showTag and (not compactInfo or y + badgeH + 4 <= infoY + infoH - 4) then
+            Layout.drawBadge(cx + padX, y, showTag, {
+              kind = "good",
+              font = badgeFont,
+              height = badgeH,
+            })
+            y = y + badgeH + (compactInfo and 4 or 8)
           end
           if descText and descText ~= "" then
-            Layout.drawTextWrapped(descText, cx + 16, y, msgDeckW - 32, {
-              font = "body",
-              color = theme.colors.text,
-            })
+            local descFont = compactInfo and "tiny" or "body"
+            local lineH = Layout.textHeight(descFont)
+            if y + lineH <= infoY + infoH - 4 then
+              if compactInfo then
+                Layout.drawText(descText, cx + padX, y, {
+                  font = descFont,
+                  color = theme.colors.text,
+                  width = msgDeckW - padX * 2,
+                })
+              else
+                Layout.drawTextWrapped(descText, cx + padX, y, msgDeckW - padX * 2, {
+                  font = descFont,
+                  color = theme.colors.text,
+                })
+              end
+            end
           end
           for idx, providerFn in ipairs(BattleRenderer.moveDetailProviders) do
             HookBoundary.safeRender("move_detail_" .. idx, providerFn, curMove, curMdef, cx, infoY, msgDeckW, infoH, theme)
