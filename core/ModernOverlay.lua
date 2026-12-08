@@ -255,39 +255,110 @@ function ModernOverlay.ensureGen3Hooks(options)
   local g3MenuModules = {
     "src.ui.game3.summary_menu",
     "src.ui.game3.rse.summary_menu",
+    "src.ui.game3.rs.summary_menu",
     "src.ui.game3.bag_menu",
     "src.ui.game3.rse.bag_menu",
+    "src.ui.game3.rs.bag_menu",
     "src.ui.game3.berry_pouch",
     "src.ui.game3.pokedex",
     "src.ui.game3.rse.pokedex",
     "src.ui.game3.rs.pokedex",
     "src.ui.game3.trainer_card",
+    "src.ui.game3.rs.trainer_card",
     "src.ui.game3.start_menu",
     "src.ui.game3.start_menu_frlg",
     "src.ui.game3.save_menu",
     "src.ui.game3.option_menu",
     "src.ui.game3.rse.option_menu",
+    "src.ui.game3.rs.option_menu",
     "src.ui.game3.pc_menu",
     "src.ui.game3.box_storage_ui",
     "src.ui.game3.item_pc",
     "src.ui.game3.rse.item_storage",
+    "src.ui.game3.rse.player_pc",
+    "src.ui.game3.rse.pokenav.init",
+    "src.ui.game3.rse.pokenav.call_window",
+    "src.ui.game3.rs.pokenav.init",
+    "src.ui.game3.region_map",
+    "src.ui.game3.rse.region_map",
+    "src.ui.game3.rse.wall_clock",
+    "src.ui.game3.shop_menu",
+    "src.ui.game3.rse.shop_menu",
+    "src.ui.game3.rs.shop_menu",
+    "src.ui.game3.move_relearner",
+    "src.ui.game3.rse.move_relearner",
+    "src.ui.game3.rs.move_relearner",
+    "src.ui.game3.mailbox",
+    "src.ui.game3.rse.mailbox",
+    "src.ui.game3.mail",
+    "src.ui.game3.rse.mail",
+    "src.ui.game3.rs.mail_reader",
+    "src.ui.game3.rs.mail_composer",
+    "src.ui.game3.diploma",
+    "src.ui.game3.rs.diploma",
+    "src.ui.game3.hall_of_fame",
+    "src.ui.game3.hall_of_fame_pc",
   }
+  local function wrapDrawTarget(tbl)
+    if tbl and type(tbl) == "table" and type(tbl.draw) == "function" and tbl.draw ~= tbl.__omniDrawWrapper then
+      tbl.__omniHooked = true
+      local origDraw = tbl.draw
+      local wrapper = function(...)
+        if not options or options:get("overlay") ~= false then
+          return
+        end
+        return origDraw(...)
+      end
+      tbl.__omniDrawWrapper = wrapper
+      tbl.draw = wrapper
+    end
+  end
   for _, modPath in ipairs(g3MenuModules) do
     local M = package and package.loaded and package.loaded[modPath]
     if not M then
       local okM, m = pcall(require, modPath)
       if okM then M = m end
     end
-    if M and type(M) == "table" and type(M.draw) == "function" and not M.__omniHooked then
-      M.__omniHooked = true
-      local origDraw = M.draw
-      M.draw = function(...)
-        if not options or options:get("overlay") ~= false then
-          return
-        end
-        return origDraw(...)
+    if M and type(M) == "table" then
+      wrapDrawTarget(M)
+      if type(M.Host) == "table" then
+        wrapDrawTarget(M.Host)
       end
     end
+  end
+
+  local G3Screens = package and package.loaded and package.loaded["src.ui.game3.screens"]
+  if not G3Screens then
+    local okSc, sc = pcall(require, "src.ui.game3.screens")
+    if okSc then G3Screens = sc end
+  end
+  if G3Screens and type(G3Screens.skin) == "function" and not G3Screens.__omniSkinHooked then
+    G3Screens.__omniSkinHooked = true
+    local origSkin = G3Screens.skin
+    G3Screens.skin = function(id, session)
+      local skin = origSkin(id, session)
+      if skin and isModalId[id] then
+        wrapDrawTarget(skin)
+      end
+      return skin
+    end
+  end
+
+  local G3Boot = package and package.loaded and package.loaded["src.ui.game3.boot"]
+  if G3Boot and type(G3Boot.draw) == "function" and G3Boot.draw ~= G3Boot.__omniDrawWrapper then
+    local origBootDraw = G3Boot.draw
+    local bootWrapper = function(state)
+      if (not options or options:get("overlay") ~= false) and type(state) == "table"
+         and (state.phase == "menu" or state.phase == "main_menu") and not state.saveError then
+        if love and love.graphics and love.graphics.clear then
+          love.graphics.clear(0, 0, 0, 1)
+        end
+        return
+      end
+      return origBootDraw(state)
+    end
+    G3Boot.__omniDrawWrapper = bootWrapper
+    G3Boot.draw = bootWrapper
   end
 
   local G3PartyMenu = package and package.loaded and package.loaded["src.ui.game3.party_menu"]
@@ -666,6 +737,51 @@ function ModernOverlay.ensureGen3Hooks(options)
       Sm = Sm or G3Summary
       if not options or options:get("overlay") ~= false then
         if Sm and input then
+          if Sm._omniCustomTab then
+            if input:wasPressed("left") then
+              Sm._omniCustomTab = nil
+              pcall(function() require("src.core.game3.audio").playSe(5) end)
+              return
+            elseif input:wasPressed("right") then
+              local PublicApi = package and package.loaded and package.loaded["mods.omni_ui.api.PublicApi"]
+              local tabs = (PublicApi and PublicApi.summaryTabs) or {}
+              local keys = {}
+              for k in pairs(tabs) do keys[#keys + 1] = k end
+              table.sort(keys)
+              if #keys > 0 then
+                local curIdx = 1
+                for i, k in ipairs(keys) do
+                  if k == Sm._omniCustomTab then curIdx = i break end
+                end
+                if curIdx < #keys then
+                  Sm._omniCustomTab = keys[curIdx + 1]
+                else
+                  Sm._omniCustomTab = nil
+                  Sm._page = 1
+                end
+                pcall(function() require("src.core.game3.audio").playSe(5) end)
+                return
+              end
+            elseif input:wasPressed("up") then
+              local n = #(Sm._party or {})
+              if n > 1 then
+                Sm._cursor = ((Sm._cursor - 2 + n) % n) + 1
+                if Sm.resetPicBounce then Sm.resetPicBounce() end
+              end
+              return
+            elseif input:wasPressed("down") then
+              local n = #(Sm._party or {})
+              if n > 1 then
+                Sm._cursor = (Sm._cursor % n) + 1
+                if Sm.resetPicBounce then Sm.resetPicBounce() end
+              end
+              return
+            elseif input:wasPressed("b") or input:wasPressed("start") then
+              if Sm.close then Sm.close() end
+              return
+            end
+          end
+
           local movesPage = (Sm._page == Sm.PAGE_MOVES or Sm.page == 2 or Sm._page == Sm.PAGE_MOVES_INFO or Sm.inMovesSubmenu) and not (Sm._slide and Sm._slide.active)
           local selecting = Sm._mode == "select_move"
           local focusedMoves = (Sm._page == Sm.PAGE_MOVES_INFO or Sm.inMovesSubmenu == true or selecting)

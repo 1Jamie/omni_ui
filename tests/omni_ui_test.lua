@@ -9942,6 +9942,30 @@ do
   ModernOverlay.getActiveScreen = prevGetActive
   PublicApi.preRenderHooks["battle"]["test_pre"] = nil
   T.eq(preFired, true, "onPreRender hook fires during ModernOverlay.draw")
+
+  -- Native Gen 3 Host.draw (PokéNav call_window, rse.pokedex, rse.pokenav) & skins are suppressed
+  ModernOverlay.ensureGen3Hooks()
+  local CallWindow = require("src.ui.game3.rse.pokenav.call_window")
+  local RseSummary = require("src.ui.game3.rse.summary_menu")
+  local RsePokedex = require("src.ui.game3.rse.pokedex")
+  T.eq(CallWindow.Host.__omniHooked, true, "rse.pokenav.call_window.Host.draw is suppressed")
+  T.eq(RsePokedex.Host.__omniHooked, true, "rse.pokedex.Host.draw is suppressed")
+  T.eq(RseSummary.__omniHooked, true, "rse.summary_menu.draw is suppressed")
+
+  local G3Boot = require("src.ui.game3.boot")
+  ModernOverlay.ensureGen3Hooks()
+  T.eq(G3Boot.__omniDrawWrapper ~= nil, true, "Boot.draw is wrapped to suppress native menu phase")
+  local okBootMenu = pcall(G3Boot.draw, { phase = "menu" })
+  T.eq(okBootMenu, true, "Boot.draw suppresses menu phase cleanly")
+
+  -- Simulate another mod (e.g. Wooble) wrapping RseSummary.draw after OmniUI
+  local modDrew = false
+  local prevSkinDraw = RseSummary.draw
+  RseSummary.draw = function(...) modDrew = true; return prevSkinDraw(...) end
+  local G3Screens = require("src.ui.game3.screens")
+  local wrappedSkin = G3Screens.skin("summary", { version = "emerald" })
+  wrappedSkin.draw({})
+  T.eq(modDrew, false, "Screens.skin re-wraps mod-overridden skin.draw while overlay is active")
 end
 
 -- Reset back to default dark theme
