@@ -9,8 +9,19 @@ local Sprites = require("src.pokemon.Sprites")
 local StorageController = require("mods.omni_ui.core.StorageController")
 local SpriteHelper = require("mods.omni_ui.core.SpriteHelper")
 local StatResolver = require("mods.omni_ui.core.StatResolver")
+local HookBoundary = require("mods.omni_ui.core.HookBoundary")
 
 local StorageRenderer = {}
+
+StorageRenderer.customBadges = {}
+
+function StorageRenderer.registerBadge(badgeDef)
+  if badgeDef and type(badgeDef.render) == "function" then
+    StorageRenderer.customBadges[#StorageRenderer.customBadges + 1] = badgeDef
+    return true
+  end
+  return false
+end
 
 local function drawMonSprite(game, speciesName, x, y, w, h, alpha, isShiny, mon, generation)
   if not speciesName then return end
@@ -500,6 +511,10 @@ function StorageRenderer.draw(game, state, w, h, theme, subState, animProgress)
           Layout.drawBadge(badgeX - 60, infoY + 2, "PKRS", { kind = "team", font = "tiny" })
         elseif selMon.pokerus == "cured" then
           Layout.drawBadge(badgeX - 60, infoY + 2, "•PKRS•", { kind = "ghost", font = "tiny" })
+        end
+
+        for idx, badgeDef in ipairs(StorageRenderer.customBadges) do
+          HookBoundary.safeRender("storage_badge_" .. idx, badgeDef.render, selMon, rightX, infoY, rightW, bodyH, theme, game)
         end
 
         local uniqueTypes = Widgets.getUniqueTypes(selMon.types or { "NORMAL" })

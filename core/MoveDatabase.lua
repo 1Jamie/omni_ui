@@ -7,6 +7,7 @@ local MoveDatabase = {}
 -- Mod-registered moves and custom providers
 local registeredMoves = {}
 local descriptionProviders = {}
+local categoryProviders = {}
 
 --- Registers a custom move definition or override from a mod.
 --- @param moveId string Unique move identifier (e.g., "BLAZE_KICK" or "CUSTOM_STRIKE")
@@ -32,6 +33,16 @@ end
 function MoveDatabase.registerDescriptionProvider(providerFn)
   if type(providerFn) == "function" then
     descriptionProviders[#descriptionProviders + 1] = providerFn
+    return true
+  end
+  return false
+end
+
+--- Registers a dynamic move category provider hook.
+--- @param providerFn function(moveId, moveDef, game): string|nil
+function MoveDatabase.registerCategoryProvider(providerFn)
+  if type(providerFn) == "function" then
+    categoryProviders[#categoryProviders + 1] = providerFn
     return true
   end
   return false
@@ -791,6 +802,16 @@ end
 --- @param game table|nil
 --- @return string "PHYSICAL" | "SPECIAL" | "STATUS"
 function MoveDatabase.getCategory(moveId, moveDef, game)
+  for _, prov in ipairs(categoryProviders) do
+    local ok, customCat = pcall(prov, moveId, moveDef, game)
+    if ok and customCat then
+      local catUpper = tostring(customCat):upper()
+      if catUpper == "PHYSICAL" or catUpper == "SPECIAL" or catUpper == "STATUS" then
+        return catUpper
+      end
+    end
+  end
+
   if moveDef then
     local cat = moveDef.category or moveDef.split or moveDef.damageClass or moveDef.class
     if cat then

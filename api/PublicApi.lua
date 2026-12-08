@@ -37,6 +37,7 @@ PublicApi.safeRender = HookBoundary.safeRender
 PublicApi.registerMove = MoveDatabase.registerMove
 PublicApi.registerMoves = MoveDatabase.registerMoves
 PublicApi.registerMoveDescriptionProvider = MoveDatabase.registerDescriptionProvider
+PublicApi.registerMoveCategoryProvider = MoveDatabase.registerCategoryProvider
 PublicApi.registerItem = ItemDatabase.registerItem
 PublicApi.registerItems = ItemDatabase.registerItems
 PublicApi.registerItemDescriptionProvider = ItemDatabase.registerDescriptionProvider
@@ -142,6 +143,30 @@ end
 
 function PublicApi.registerMoveDetailProvider(providerFn)
   BattleRenderer.registerMoveDetailProvider(providerFn)
+  return true
+end
+
+function PublicApi.registerMoveCardProvider(providerFn)
+  return BattleRenderer.registerMoveCardProvider(providerFn)
+end
+
+function PublicApi.setBattleChromePaused(paused)
+  BattleRenderer.setPaused(paused)
+end
+
+function PublicApi.getBattleLayout()
+  return BattleRenderer.getLayout()
+end
+
+function PublicApi.registerStorageBadge(badgeDef)
+  local StorageRenderer = require("mods.omni_ui.renderers.StorageRenderer")
+  return StorageRenderer.registerBadge(badgeDef)
+end
+
+function PublicApi.themedStage(game)
+  if not BattleRenderer.usesThemedStage(game) then return false end
+  local okO, optMod = pcall(function() return package.loaded["mods.omni_ui.core.ModernOverlay"] end)
+  if okO and optMod and optMod.overlayDisabled then return false end
   return true
 end
 

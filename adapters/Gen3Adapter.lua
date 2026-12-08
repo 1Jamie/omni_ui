@@ -139,6 +139,31 @@ local GEN3_TYPES = {
   [18] = "FAIRY",
 }
 
+local function resolveGen3TypeName(val)
+  if type(val) == "string" then
+    local num = tonumber(val)
+    if not num then return val:upper() end
+    val = num
+  end
+  if type(val) ~= "number" then return "NORMAL" end
+  if GEN3_TYPES[val] then return GEN3_TYPES[val] end
+  local okT, Types = pcall(require, "src.core.game3.battle.types")
+  if okT and type(Types) == "table" then
+    if type(Types.ID) == "table" then
+      for name, id in pairs(Types.ID) do
+        if id == val then return tostring(name):upper() end
+      end
+    end
+    if type(Types.name) == "function" then
+      local okN, n = pcall(Types.name, val)
+      if okN and type(n) == "string" and n ~= "" then
+        return n:upper()
+      end
+    end
+  end
+  return "NORMAL"
+end
+
 local GEN3_GROWTH_RATES = {
   [0] = "MEDIUM_FAST",
   [1] = "ERRATIC",
@@ -1008,6 +1033,8 @@ local function fillBattleSlot(slot, battler, data, side)
   slot.active = true
   -- Distinct tween/layout id per field slot so same-species doubles don't collide.
   slot.hudKey = tostring(side or "player")
+  slot.battlerId = battler.id or battler.side or side
+  slot.raw = battler
   slot.species = speciesKey or "UNKNOWN"
   slot.name = gen3BattlerName(battler, mon, (def and def.name) or speciesKey)
   slot.level = mon.level or 1
@@ -2165,8 +2192,8 @@ function Gen3Adapter:getDexEntry(speciesId)
     if okP and Pokemon and Pokemon.types then
       local okT, t = pcall(Pokemon.types, sp)
       if okT and type(t) == "table" and t[1] ~= nil then
-        local t1Name = GBA_TYPE_MAP[t[1]] or "NORMAL"
-        local t2Name = (t[2] and t[2] ~= t[1] and GBA_TYPE_MAP[t[2]]) or nil
+        local t1Name = resolveGen3TypeName(t[1])
+        local t2Name = (t[2] and t[2] ~= t[1] and resolveGen3TypeName(t[2])) or nil
         if t2Name then
           types = { t1Name, t2Name }
         else

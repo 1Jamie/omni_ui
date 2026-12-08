@@ -94,6 +94,17 @@ end
 BattleRenderer.customActions = {}
 BattleRenderer.customBadges = {}
 BattleRenderer.moveDetailProviders = {}
+BattleRenderer.moveCardProviders = {}
+BattleRenderer.paused = false
+BattleRenderer.lastLayout = nil
+
+function BattleRenderer.setPaused(paused)
+  BattleRenderer.paused = paused and true or false
+end
+
+function BattleRenderer.getLayout()
+  return BattleRenderer.lastLayout
+end
 
 function BattleRenderer.registerAction(actionDef)
   if actionDef and actionDef.id then
@@ -111,6 +122,29 @@ function BattleRenderer.registerMoveDetailProvider(providerFn)
   if providerFn and type(providerFn) == "function" then
     BattleRenderer.moveDetailProviders[#BattleRenderer.moveDetailProviders + 1] = providerFn
   end
+end
+
+function BattleRenderer.registerMoveCardProvider(providerFn)
+  if providerFn and type(providerFn) == "function" then
+    BattleRenderer.moveCardProviders[#BattleRenderer.moveCardProviders + 1] = providerFn
+    return true
+  end
+  return false
+end
+
+local function resolveMoveSlot(mv, slotIdx, battleInfo, game)
+  if not mv or #BattleRenderer.moveCardProviders == 0 then return mv end
+  local out = mv
+  for _, prov in ipairs(BattleRenderer.moveCardProviders) do
+    local ok, ov = pcall(prov, out, slotIdx, battleInfo, game)
+    if ok and type(ov) == "table" then
+      local merged = {}
+      for k, v in pairs(out) do merged[k] = v end
+      for k, v in pairs(ov) do merged[k] = v end
+      out = merged
+    end
+  end
+  return out
 end
 
 -- Gen 3 draws its own background, stage, and sprites. The HUD still overlays.
@@ -358,7 +392,7 @@ function BattleRenderer.drawOpponentHud(game, enemy, x, y, w, h, theme, opts)
   -- 5. Sandboxed Modder Custom Badges
   for idx, badgeDef in ipairs(BattleRenderer.customBadges) do
     if badgeDef.side == "enemy" or badgeDef.side == "both" or not badgeDef.side then
-      HookBoundary.safeRender("badge_enemy_" .. idx, badgeDef.render, enemy, x, y, theme)
+      HookBoundary.safeRender("badge_enemy_" .. idx, badgeDef.render, enemy, x, y, theme, w, h, enemy.raw or enemy)
     end
   end
 end
@@ -533,19 +567,41 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme, opts)
   -- 6. Sandboxed Modder Custom Badges
   for idx, badgeDef in ipairs(BattleRenderer.customBadges) do
     if badgeDef.side == "player" or badgeDef.side == "both" or not badgeDef.side then
-      HookBoundary.safeRender("badge_player_" .. idx, badgeDef.render, player, x, y, theme)
+      HookBoundary.safeRender("badge_player_" .. idx, badgeDef.render, player, x, y, theme, w, h, player.raw or player)
     end
   end
 end
 
 -- Renders Matrix 1: Action Command Deck (D-Pad Navigable 2x2 Menu)
 function BattleRenderer.drawActionDeck(deckX, deckY, deckW, deckH, battleInfo, theme, opts)
-  local actions = battleInfo.actions or {
+  local baseActions = battleInfo.actions or {
     { id = "FIGHT", label = "FIGHT" },
     { id = "POKEMON", label = "POKÉMON" },
     { id = "BAG", label = "BAG" },
     { id = "RUN", label = "RUN" },
   }
+  local actions = baseActions
+  if #BattleRenderer.customActions > 0 then
+    actions = {}
+    local seen = {}
+    for _, a in ipairs(baseActions) do
+      actions[#actions + 1] = a
+      if a.id then seen[a.id] = true end
+    end
+    for _, ca in ipairs(BattleRenderer.customActions) do
+      if not seen[ca.id] then
+        local show = true
+        if type(ca.show) == "function" then
+          local ok, res = pcall(ca.show, battleInfo, opts and opts.game)
+          show = ok and (res and true or false)
+        end
+        if show then
+          actions[#actions + 1] = ca
+          seen[ca.id] = true
+        end
+      end
+    end
+  end
 
   local selIdx = battleInfo.selectedAction or 1
   local btnW = math.floor((deckW - 10) / 2)
@@ -585,20 +641,24 @@ function BattleRenderer.drawActionDeck(deckX, deckY, deckW, deckH, battleInfo, t
 end
 
 -- Renders Matrix 2: Move Selection Matrix (D-Pad Navigable 2x2 Move Grid with PP)
-function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, theme)
+function BattleRenderer.drawMoveMatrix(deckX, deckY, deckW, deckH, battleInfo, theme, game)
   local moves = battleInfo.moves or {}
   local selIdx = battleInfo.selectedMove or 1
   local gap = (deckH < 90) and 6 or MOVE_CARD_GAP
   local cardW = math.floor((deckW - gap) / 2)
   local gridY, _, cardH = moveGridFrame(deckY, deckH, gap)
   local tall = cardH >= 78
+  local moveRects = BattleRenderer.lastLayout and BattleRenderer.lastLayout.moveRects
 
   for i = 1, 4 do
-    local mv = moves[i]
+    local mv = resolveMoveSlot(moves[i], i, battleInfo, game)
     local col = (i - 1) % 2
     local row = math.floor((i - 1) / 2)
     local cx = deckX + col * (cardW + gap)
     local cy = gridY + row * (cardH + gap)
+    if moveRects then
+      moveRects[i] = { x = cx, y = cy, w = cardW, h = cardH }
+    end
     local isSel = (i == selIdx)
 
     local cardColor = isSel and theme.colors.raised or theme.colors.surface
@@ -905,6 +965,7 @@ end
 
 -- Main Draw Orchestrator for Battle UI
 function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
+  if BattleRenderer.paused then return end
   local adapter = AdapterResolver.resolve(game)
   local battleInfo = adapter:updateBattleInfo()
   if not battleInfo or not battleInfo.isActive then return end
@@ -1017,6 +1078,10 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   end
 
   -- 3. Bottom Interactive Console Deck
+  BattleRenderer.lastLayout = {
+    deck = { x = deckX, y = deckY, w = totalDeckW, h = deckH },
+    moveRects = {},
+  }
   local liveText, liveWaiting = BattleRenderer.battleMessageText()
   local showDialog = liveText ~= nil or battleInfo.phase == "messages" or (not battleInfo.phase)
   local panelColor = theme.colors.surface
@@ -1112,7 +1177,8 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
       })
 
       if isMoveSel then
-        local curMove = battleInfo.moves and battleInfo.moves[battleInfo.selectedMove or 1]
+        local selIdx = battleInfo.selectedMove or 1
+        local curMove = resolveMoveSlot(battleInfo.moves and battleInfo.moves[selIdx], selIdx, battleInfo, game)
         if curMove and curMove.id and curMove.id ~= "" then
           local curMdef = MoveDatabase.getMoveDef(curMove.id, curMove, game)
           local moveName = tostring(curMove.name or (curMdef and curMdef.name) or curMove.id):upper()
@@ -1181,12 +1247,13 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
 
       -- Full-Width Matrix
       if isMoveSel then
-        BattleRenderer.drawMoveMatrix(cx, matrixY, cw, matrixH, battleInfo, theme)
+        BattleRenderer.drawMoveMatrix(cx, matrixY, cw, matrixH, battleInfo, theme, game)
       elseif battleInfo.phase == "target_select" then
         BattleRenderer.drawTargetMatrix(cx, matrixY, cw, matrixH, battleInfo, theme)
       else
         BattleRenderer.drawActionDeck(cx, matrixY, cw, matrixH, battleInfo, theme, {
           tileColor = nativeBand and tileColor or nil,
+          game = game,
         })
       end
     else
@@ -1196,7 +1263,8 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
       local consoleDeckX = cx + msgDeckW + gap
 
       if battleInfo.phase == "move_select" then
-        local curMove = battleInfo.moves and battleInfo.moves[battleInfo.selectedMove or 1]
+        local selIdx = battleInfo.selectedMove or 1
+        local curMove = resolveMoveSlot(battleInfo.moves and battleInfo.moves[selIdx], selIdx, battleInfo, game)
         local infoY, infoH = cy, ch
         local moveName, curMdef, descText, showTag, pwrStr, accStr, moveType, category
         if curMove and curMove.id and curMove.id ~= "" then
@@ -1335,12 +1403,13 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
 
       -- Right Console Deck (Matrix 1: Actions, Matrix 2: Moves, Matrix 3: Targets)
       if battleInfo.phase == "move_select" then
-        BattleRenderer.drawMoveMatrix(consoleDeckX, cy, consoleDeckW, ch, battleInfo, theme)
+        BattleRenderer.drawMoveMatrix(consoleDeckX, cy, consoleDeckW, ch, battleInfo, theme, game)
       elseif battleInfo.phase == "target_select" then
         BattleRenderer.drawTargetMatrix(consoleDeckX, cy, consoleDeckW, ch, battleInfo, theme)
       else
         BattleRenderer.drawActionDeck(consoleDeckX, cy, consoleDeckW, ch, battleInfo, theme, {
           tileColor = nativeBand and tileColor or nil,
+          game = game,
         })
       end
     end
@@ -1358,6 +1427,16 @@ function BattleRenderer.draw(game, state, vw, vh, theme, subState, viewport)
       or (battleInfo.player and (battleInfo.player.mon or battleInfo.player))
     if statMon then
       LevelUpStatRenderer.draw(game, { mon = statMon }, vw, vh, theme, subState, viewport)
+    end
+  end
+
+  -- 5. Registered Battle Widgets
+  local PublicApi = package.loaded["mods.omni_ui.api.PublicApi"]
+  if PublicApi and PublicApi.battleWidgets then
+    for wId, wDef in pairs(PublicApi.battleWidgets) do
+      if type(wDef) == "table" and type(wDef.render) == "function" then
+        HookBoundary.safeRender("battle_widget_" .. tostring(wId), wDef.render, battleInfo, BattleRenderer.lastLayout, theme, game)
+      end
     end
   end
 end

@@ -70,6 +70,19 @@ function StorageController:cycleBox(dir)
   end
 end
 
+function StorageController:syncToHost(host)
+  if type(host) ~= "table" then return end
+  if self.zone == "box" then
+    host.cursorSlot = self.boxSlot
+  elseif self.zone == "party" then
+    host.cursorSlot = -(self.partySlot or 1)
+  elseif self.zone == "header" then
+    host.cursorSlot = 0
+  elseif self.zone == "close_btn" then
+    host.cursorSlot = -20
+  end
+end
+
 function StorageController:handleInput(input)
   if not input then return end
 

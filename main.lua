@@ -113,28 +113,31 @@ local function attachSummaryControls(state, game)
         end
         return
       elseif input:wasPressed("a") then
-        if self.swapSlot == nil then
-          -- Pick up move to swap
-          self.swapSlot = self.moveIndex or 1
-        else
-          -- Drop / swap moves
-          local s1 = self.swapSlot
-          local s2 = self.moveIndex or 1
-          if s1 ~= s2 then
-            if self.swapMoves and type(self.swapMoves) == "function" then
-              pcall(self.swapMoves, self, s1, s2)
-            else
-              local mon = self.mon
-              if mon then
-                if mon.moves then mon.moves[s1], mon.moves[s2] = mon.moves[s2], mon.moves[s1] end
-                if mon.pp then mon.pp[s1], mon.pp[s2] = mon.pp[s2], mon.pp[s1] end
+        local isReadOnly = (self.context == "factory") or (self.readOnly == true)
+        if not isReadOnly then
+          if self.swapSlot == nil then
+            -- Pick up move to swap
+            self.swapSlot = self.moveIndex or 1
+          else
+            -- Drop / swap moves
+            local s1 = self.swapSlot
+            local s2 = self.moveIndex or 1
+            if s1 ~= s2 then
+              if self.swapMoves and type(self.swapMoves) == "function" then
+                pcall(self.swapMoves, self, s1, s2)
+              else
+                local mon = self.mon
+                if mon then
+                  if mon.moves then mon.moves[s1], mon.moves[s2] = mon.moves[s2], mon.moves[s1] end
+                  if mon.pp then mon.pp[s1], mon.pp[s2] = mon.pp[s2], mon.pp[s1] end
+                end
               end
             end
+            self.swapSlot = nil
           end
-          self.swapSlot = nil
-        end
-        if self.game and self.game.data then
-          require("src.core.Sound").play(self.game.data, "Press_AB")
+          if self.game and self.game.data then
+            require("src.core.Sound").play(self.game.data, "Press_AB")
+          end
         end
         return
       elseif input:wasPressed("b") then
@@ -2815,7 +2818,7 @@ return function(mod)
     attachStartMenuControls(G3StartMenu)
   end
 
-  local isGen3 = (type(mod.game_version) == "string" and (mod.game_version:lower() == "emerald" or mod.game_version:lower() == "ruby" or mod.game_version:lower() == "sapphire" or mod.game_version:lower() == "firered" or mod.game_version:lower() == "leafgreen"))
+  local isGen3 = (mod and mod.generation == 3)
     or (package.loaded["src.core.game3.profile"] ~= nil)
     or (package.loaded["src.core.game3.rom_text"] ~= nil)
     or (package.loaded["src.core.Game3"] ~= nil)
@@ -3323,7 +3326,7 @@ return function(mod)
     if not BoxStorageUI.__omniHookedInput then
       BoxStorageUI.__omniHookedInput = true
       BoxStorageUI.handleInput = function(input)
-        if mod.options:get("overlay") ~= false and BoxStorageUI.open then
+        if mod.options:get("overlay") ~= false and BoxStorageUI.open and not BoxStorageUI.omniOptOut then
           local StorageController = require("mods.omni_ui.core.StorageController")
           if not BoxStorageUI.__storageController then
             BoxStorageUI.__storageController = StorageController.new(currentGame or ModernOverlay.currentGame, {
@@ -3334,6 +3337,7 @@ return function(mod)
           local ctrl = BoxStorageUI.__storageController
           if ctrl and input then
             local action = ctrl:handleInput(input)
+            if ctrl.syncToHost then ctrl:syncToHost(BoxStorageUI) end
             if action == "close" then
               BoxStorageUI.__storageController = nil
               BoxStorageUI.close()

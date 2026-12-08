@@ -2555,6 +2555,19 @@ function ModernOverlay.draw(game, viewport)
   local vh = (type(viewport) == "table" and viewport.height) or (love and love.graphics and love.graphics.getHeight and love.graphics.getHeight()) or 600
   local theme = Theme.get()
 
+  local PublicApiPre = package.loaded["mods.omni_ui.api.PublicApi"]
+  if PublicApiPre and PublicApiPre.preRenderHooks then
+    local HookBoundary = require("mods.omni_ui.core.HookBoundary")
+    for _, key in ipairs({ kind, "*" }) do
+      local bucket = PublicApiPre.preRenderHooks[key]
+      if bucket then
+        for hookId, fn in pairs(bucket) do
+          HookBoundary.safeRender("pre_" .. tostring(hookId), fn, game, activeState, vw, vh, theme, subState)
+        end
+      end
+    end
+  end
+
   local isOverlayOnly = (kind == "start_menu" or kind == "save" or kind == "dialogue" or kind == "battle" or kind == "clock_setup" or kind == "gender_select" or kind == "name_pick" or kind == "menu" or kind == "dexnav")
   local isFullScreen = not isOverlayOnly
 

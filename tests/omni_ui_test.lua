@@ -9859,6 +9859,91 @@ do
   T.eq(rseCaught:handleInputOmni(mockInput), false, "Emerald/RS caught registration yields to native input handler")
 end
 
+-- 24. GitHub Issues #1, #2, #3 API & Compatibility Suite
+do
+  local PublicApi = require("mods.omni_ui.api.PublicApi")
+  local BattleRenderer = require("mods.omni_ui.renderers.BattleRenderer")
+  local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
+  local StorageController = require("mods.omni_ui.core.StorageController")
+
+  -- Issue #2.3: themedStage export
+  T.eq(PublicApi.themedStage({ gameVersion = "crystal" }), true, "themedStage returns true for Gen 2")
+  T.eq(PublicApi.themedStage({ gameVersion = "emerald" }), false, "themedStage returns false for Gen 3")
+
+  -- Issue #1.5: Move category provider
+  local catHit = false
+  PublicApi.registerMoveCategoryProvider(function(moveId)
+    if moveId == "TEST_FAIRY_MOVE" then
+      catHit = true
+      return "SPECIAL"
+    end
+  end)
+  T.eq(MoveDatabase.getCategory("TEST_FAIRY_MOVE", { power = 80, type = "FAIRY" }), "SPECIAL", "Move category provider overrides split")
+  T.eq(catHit, true, "Move category provider was invoked")
+
+  -- Issue #3.1 & #3.3 & #3.5: MoveCardProvider, getBattleLayout, setBattleChromePaused
+  PublicApi.registerMoveCardProvider(function(mv, idx)
+    if idx == 1 then return { name = "MAX STRIKE", type = "NORMAL", power = 130 } end
+  end)
+  local okMatrix = pcall(BattleRenderer.drawMoveMatrix, 0, 0, 300, 120, {
+    selectedMove = 1,
+    moves = { { id = "SCRATCH", name = "SCRATCH", type = "NORMAL", pp = 35, maxPP = 35 } },
+  }, Theme.get(), nil)
+  T.eq(okMatrix, true, "drawMoveMatrix with moveCardProvider renders cleanly")
+
+  PublicApi.setBattleChromePaused(true)
+  T.eq(BattleRenderer.paused, true, "setBattleChromePaused(true) pauses BattleRenderer")
+  PublicApi.setBattleChromePaused(false)
+  T.eq(BattleRenderer.paused, false, "setBattleChromePaused(false) resumes BattleRenderer")
+
+  -- Issue #1.6 & #3.6: Storage badge & cursorSlot sync
+  local hostBox = { cursorSlot = 1 }
+  local ctrl = StorageController.new({ gameVersion = "emerald", save = { boxes = { { name = "BOX 1", mons = {} } }, party = {} } })
+  ctrl.zone = "box"
+  ctrl.boxSlot = 14
+  ctrl:syncToHost(hostBox)
+  T.eq(hostBox.cursorSlot, 14, "StorageController syncs box slot to box_storage_ui.cursorSlot")
+  ctrl.zone = "party"
+  ctrl.partySlot = 3
+  ctrl:syncToHost(hostBox)
+  T.eq(hostBox.cursorSlot, -3, "StorageController syncs party slot to negative cursorSlot")
+
+  local regBadgeOk = PublicApi.registerStorageBadge({ id = "test_mark", render = function() end })
+  T.eq(regBadgeOk, true, "registerStorageBadge registers storage inspector badge")
+
+  -- Issue #3.7: Summary context='factory' blocks move swaps
+  local pressed = {}
+  local mockInput = { wasPressed = function(_, k) return pressed[k] == true end }
+  local swapped = false
+  local factorySummary = {
+    page = 2,
+    inMovesSubmenu = true,
+    moveIndex = 1,
+    swapSlot = 2,
+    context = "factory",
+    mon = { moves = { { id = "TACKLE" }, { id = "GROWL" } } },
+    swapMoves = function() swapped = true end,
+    game = { input = mockInput, save = { generation = 3 } },
+  }
+  ModernOverlay.attachControls(factorySummary, factorySummary.game)
+  pressed = { a = true }
+  factorySummary:update(0.016)
+  T.eq(swapped, false, "Factory summary blocks move swaps on A")
+
+  -- Issue #3.2: onPreRender fires during ModernOverlay.draw
+  local preFired = false
+  PublicApi.onPreRender("battle", "test_pre", function() preFired = true end)
+  local prevBattle = ModernOverlay.drawBattle
+  ModernOverlay.drawBattle = function() end
+  local prevGetActive = ModernOverlay.getActiveScreen
+  ModernOverlay.getActiveScreen = function() return "battle", { isActive = true }, nil, nil end
+  ModernOverlay.draw({ gameVersion = "gold" }, { width = 800, height = 600 })
+  ModernOverlay.drawBattle = prevBattle
+  ModernOverlay.getActiveScreen = prevGetActive
+  PublicApi.preRenderHooks["battle"]["test_pre"] = nil
+  T.eq(preFired, true, "onPreRender hook fires during ModernOverlay.draw")
+end
+
 -- Reset back to default dark theme
 Theme.setTheme("dark")
 

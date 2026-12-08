@@ -111,7 +111,7 @@ function PokedexRenderer.draw(game, state, w, h, theme, subState, animProgress)
 
   -- Pre-cache species lookup map by dex index number and calculate true dynamic max dex limit
   local byDex = {}
-  local maxDexFound = (adapter.region == "JOHTO") and 251 or ((adapter.region == "HOENN") and 386 or 151)
+  local maxDexFound = (adapter.nationalDexMax and adapter.nationalDexMax()) or ((adapter.region == "JOHTO") and 251 or ((adapter.region == "HOENN") and 386 or 151))
   if adapter.nationalDexMax then
     maxDexFound = math.max(maxDexFound, adapter.nationalDexMax())
   end
