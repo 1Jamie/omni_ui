@@ -1574,7 +1574,10 @@ end
 
 function ModernOverlay.attachSaveControls(state, game)
   if not state or state.__omniUiSaveAttached then return end
-  local isGen3Save = (state == (package and package.loaded and package.loaded["src.ui.game3.save_menu"]) or (state.open ~= nil and state.saveState ~= nil))
+  local isGen3Save = (state == (package and package.loaded and package.loaded["src.ui.game3.save_menu"])
+    or (state.open ~= nil and state.saveState ~= nil)
+    or (state.open ~= nil and type(state.confirm) == "function" and type(state.cancel) == "function")
+    or (state._rse ~= nil and state.confirm ~= nil))
   if isGen3Save then return end
   state.__omniUiSaveAttached = true
   local baseUpdate = state.update

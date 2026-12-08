@@ -9751,6 +9751,114 @@ do
   Stack._layers = prevLayers
 end
 
+-- 22. Gen 3 Emerald / RSE SaveMenu update preservation & SaveRenderer phases
+do
+  local G3SaveMenu = require("src.ui.game3.save_menu")
+  local SaveRenderer = require("mods.omni_ui.renderers.SaveRenderer")
+  local origUpdate = G3SaveMenu.update
+  local prevAttached = G3SaveMenu.__omniUiSaveAttached
+  G3SaveMenu.__omniUiSaveAttached = nil
+
+  ModernOverlay.attachSaveControls(G3SaveMenu, { gameVersion = "emerald", save = {}, session = {} })
+  T.eq(G3SaveMenu.update, origUpdate, "attachSaveControls leaves Gen 3 SaveMenu.update unwrapped")
+  T.eq(G3SaveMenu.__omniUiSaveAttached, nil, "attachSaveControls does not mark Gen 3 SaveMenu as wrapped")
+
+  local okSavingMsg = pcall(SaveRenderer.draw, { gameVersion = "emerald", save = { player = { name = "MAY" } } }, {
+    open = true, _rse = true, _phase = "saving_msg", cursor = 1,
+  }, 800, 600, Theme.get())
+  T.eq(okSavingMsg, true, "SaveRenderer renders Emerald saving_msg phase cleanly")
+
+  local okSaveFailed = pcall(SaveRenderer.draw, { gameVersion = "emerald", save = { player = { name = "MAY" } } }, {
+    open = true, _rse = true, _phase = "save_failed", cursor = 1,
+  }, 800, 600, Theme.get())
+  T.eq(okSaveFailed, true, "SaveRenderer renders Emerald save_failed phase cleanly")
+
+  G3SaveMenu.__omniUiSaveAttached = prevAttached
+end
+
+-- 23. Gen 2 post-catch newEntry Pokédex closes cleanly without double onClose
+do
+  local closeCalls = 0
+  local pressed = {}
+  local mockInput = {
+    wasPressed = function(_, key) return pressed[key] == true end,
+  }
+  local gen2Game = {
+    gameVersion = "gold",
+    input = mockInput,
+    save = {
+      generation = 2,
+      pokedex = { seen = { SUDOWOODO = true }, owned = { SUDOWOODO = true } },
+    },
+  }
+  local newEntryDex = {
+    view = "entry",
+    page = 1,
+    newEntry = true,
+    selectedSpecies = "SUDOWOODO",
+    rows = { { species = "SUDOWOODO", seen = true, caught = true } },
+    game = gen2Game,
+    onClose = function()
+      closeCalls = closeCalls + 1
+    end,
+    close = function(self)
+      if self.onClose then self.onClose() end
+    end,
+  }
+  ModernOverlay.attachPokedexControls(newEntryDex, gen2Game)
+  pressed = { a = true }
+  newEntryDex:update(0.016)
+  T.eq(closeCalls, 1, "Gen 2 newEntry Pokédex A press calls onClose exactly once")
+  T.eq(newEntryDex.view, "entry", "Gen 2 newEntry Pokédex does not jump to area view on A")
+
+  closeCalls = 0
+  local listDex = {
+    view = "list",
+    rows = { { species = "SUDOWOODO", seen = true, caught = true } },
+    game = gen2Game,
+    onClose = function()
+      closeCalls = closeCalls + 1
+    end,
+    close = function(self)
+      if self.onClose then self.onClose() end
+    end,
+  }
+  ModernOverlay.attachPokedexControls(listDex, gen2Game)
+  pressed = { b = true }
+  listDex:update(0.016)
+  T.eq(closeCalls, 1, "Gen 2 Pokédex list exit calls onClose exactly once (no double stack pop)")
+
+  -- FRLG post-catch registration closes via Pokedex.close() without jumping to area/list
+  local frlgClosed = 0
+  local frlgGame = {
+    gameVersion = "firered",
+    input = mockInput,
+    save = { generation = 3, pokedex = { seen = { PIKACHU = true }, owned = { PIKACHU = true } } },
+  }
+  local frlgReg = {
+    mode = "registration",
+    screen = "registration",
+    page = "entry",
+    selectedSpecies = 25,
+    _dex = {},
+    close = function() frlgClosed = frlgClosed + 1 end,
+  }
+  ModernOverlay.attachPokedexControls(frlgReg, frlgGame)
+  pressed = { a = true }
+  frlgReg:update(0.016)
+  T.eq(frlgClosed, 1, "FRLG registration A press closes via Pokedex.close() once")
+
+  -- Emerald/RS post-catch Pokédex yields input to native caught/caughtExit so onDone runs
+  local rseCaught = {
+    fn = "caught",
+    caught = { dexNum = 252, onDone = function() end },
+    pokeBallRotation = 0,
+  }
+  ModernOverlay.attachPokedexControls(rseCaught, { gameVersion = "emerald", input = mockInput, save = { generation = 3 } })
+  pressed = { b = true }
+  T.eq(rseCaught:handleInputOmni(mockInput), false, "Emerald/RS caught registration yields to native input handler")
+end
+
 -- Reset back to default dark theme
 Theme.setTheme("dark")
 

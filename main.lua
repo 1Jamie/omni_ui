@@ -820,7 +820,7 @@ local function attachPokedexControls(state, game)
   local isUnifiedDex = isGen2Dex or isGen3Dex
   if isUnifiedDex then
     if state.view == nil then
-      if state.screen == "data" or (state.page == 1 and not isGen2Dex) then
+      if state.screen == "data" or state.screen == "registration" or state.mode == "registration" or state.page == "entry" or (state.page == 1 and not isGen2Dex) then
         state.view = "entry"
       elseif state.screen == "area" or (state.page == 5 and not isGen2Dex) then
         state.view = "area"
@@ -836,6 +836,23 @@ local function attachPokedexControls(state, game)
       local AdapterResolver = require("mods.omni_ui.adapters.AdapterResolver")
       local adapter = AdapterResolver.resolve(g)
       local PokedexFilter = require("mods.omni_ui.core.PokedexFilter")
+
+      local function closeUnifiedPokedex(self, g)
+        if self.close then
+          self:close()
+        elseif package.loaded["src.ui.game3.rse.pokedex"] and package.loaded["src.ui.game3.rse.pokedex"].reset and (self.pokeBallRotation ~= nil or self.bgPalSet ~= nil or self.session ~= nil) then
+          package.loaded["src.ui.game3.rse.pokedex"].reset()
+          if self.onClose then self.onClose() end
+        elseif package.loaded["src.ui.game3.pokedex"] and package.loaded["src.ui.game3.pokedex"].close and (self.screen ~= nil or self._dex ~= nil) then
+          package.loaded["src.ui.game3.pokedex"].close()
+          if self.onClose then self.onClose() end
+        else
+          local stk = (self.game and self.game.stack) or (g and g.stack)
+          if stk and stk.pop then stk:pop() end
+          pcall(function() require("src.ui.game3.stack").pop() end)
+          if self.onClose then self.onClose() end
+        end
+      end
 
       -- 1. Helper to resolve current active rows and selected row
       local activeRows = self.filteredRows
@@ -857,7 +874,13 @@ local function attachPokedexControls(state, game)
         or curIdx
 
       -- 2. Entry View
-      local isEntry = (self.view == "entry") or (self.screen == "data") or (self.page == 1 and self.view ~= "list") or (self.page == "entry")
+      if self.caught ~= nil then
+        -- Emerald/RS post-catch Pokédex registration: let rse.pokedex's native
+        -- tasks.caught / tasks.caughtExit handle input and invoke caught.onDone.
+        return false
+      end
+      local isRegEntry = self.newEntry or self.mode == "registration" or self.screen == "registration"
+      local isEntry = (self.view == "entry") or (self.screen == "data") or isRegEntry or (self.page == 1 and self.view ~= "list") or (self.page == "entry")
       if isEntry and not (self.view == "list" or self.screen == "ordered_list") then
         local isRowSeen = row and (row.seen == true or row.isSeen == true)
         if not isRowSeen and species and adapter then
@@ -889,6 +912,12 @@ local function attachPokedexControls(state, game)
           if isRowSeen then
             playPokemonCry(g, species)
           end
+          return true
+        elseif isRegEntry and (input:wasPressed("a") or input:wasPressed("b")) then
+          closeUnifiedPokedex(self, g)
+          playMenuSound(g, "select")
+          return true
+        elseif isRegEntry and (input:wasPressed("up") or input:wasPressed("down")) then
           return true
         elseif input:wasPressed("a") then
           if isRowSeen then
@@ -1085,18 +1114,7 @@ local function attachPokedexControls(state, game)
           playMenuSound(g, "select")
           return true
         end
-        if self.close then
-          self:close()
-        elseif package.loaded["src.ui.game3.rse.pokedex"] and package.loaded["src.ui.game3.rse.pokedex"].reset and (self.pokeBallRotation ~= nil or self.bgPalSet ~= nil or self.session ~= nil) then
-          package.loaded["src.ui.game3.rse.pokedex"].reset()
-        elseif package.loaded["src.ui.game3.pokedex"] and package.loaded["src.ui.game3.pokedex"].close and (self.screen ~= nil or self._dex ~= nil) then
-          package.loaded["src.ui.game3.pokedex"].close()
-        else
-          local stk = (self.game and self.game.stack) or (g and g.stack)
-          if stk and stk.pop then stk:pop() end
-          pcall(function() require("src.ui.game3.stack").pop() end)
-        end
-        if self.onClose then self.onClose() end
+        closeUnifiedPokedex(self, g)
         playMenuSound(g, "select")
         return true
       elseif input:wasPressed("select") then
@@ -1948,11 +1966,21 @@ end
 -- Attach navigation hooks for Save Menu (Left/Right to switch Yes/No)
 local function attachSaveControls(state, game)
   if not state or state.__omniUiSaveAttached then return end
+  local isGen3Save = (state == (package and package.loaded and package.loaded["src.ui.game3.save_menu"])
+    or (state.open ~= nil and state.saveState ~= nil)
+    or (state.open ~= nil and type(state.confirm) == "function" and type(state.cancel) == "function")
+    or (state._rse ~= nil and state.confirm ~= nil))
+  if isGen3Save then return end
   state.__omniUiSaveAttached = true
   local baseUpdate = state.update
   state.update = function(self, dt)
+    if type(self) ~= "table" then
+      dt = self
+      self = state
+    end
     local input = (self.game and self.game.input) or (game and game.input)
-    if input then
+    local canToggle = (self.phase == nil or self.phase == "confirm" or self.phase == "overwrite")
+    if input and canToggle then
       if input:wasPressed("left") or input:wasPressed("right") then
         if self.choice ~= nil then
           self.choice = (self.choice == 1) and 2 or 1

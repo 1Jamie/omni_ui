@@ -67,8 +67,9 @@ function SaveRenderer.draw(game, state, vw, vh, theme, subState, hasStartMenu)
     subText = subText .. " " .. tostring(subState.text)
   end
 
-  local isSaving = (phase == "saving") or subText:find("saving") or subText:find("SAVING") or subText:find("Now saving")
+  local isSaving = (phase == "saving" or phase == "saving_msg") or subText:find("saving") or subText:find("SAVING") or subText:find("Now saving")
   local isSaved = (phase == "saved" or phase == "done") or subText:find("saved") or subText:find("SAVED")
+  local isFailed = (phase == "save_failed")
   local isOverwrite = (phase == "overwrite") or subText:find("overwrite") or subText:find("OVERWRITE")
 
   local ctx = Layout.getContext(vw, vh)
@@ -138,13 +139,15 @@ function SaveRenderer.draw(game, state, vw, vh, theme, subState, hasStartMenu)
   local promptH = ctx.isUltraCompact and 58 or 64
   Layout.drawSlot(mx + 16, promptY, modalW - 32, promptH, {
     color = theme.surfaceHigh,
-    borderColor = isSaving and theme.accentHover or (isSaved and theme.hpGreen or theme.border),
+    borderColor = isSaving and theme.accentHover or (isSaved and theme.hpGreen or (isFailed and (theme.hpRed or theme.danger) or theme.border)),
     borderWidth = 1,
     radius = 8,
   })
 
   if isSaved then
     Layout.drawTextWrapped("[OK] " .. info.name .. " saved the game!", mx + 24, promptY + 16, modalW - 48, { font = "body", color = theme.hpGreen, bold = true })
+  elseif isFailed then
+    Layout.drawTextWrapped("Save failed. Please try again.", mx + 24, promptY + 16, modalW - 48, { font = "body", color = theme.hpRed or theme.danger, bold = true })
   elseif isSaving then
     Layout.drawTextWrapped("Saving game data... Please do not power off.", mx + 24, promptY + 16, modalW - 48, { font = "body", color = theme.hpYellow, bold = true })
   else
