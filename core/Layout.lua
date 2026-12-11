@@ -21,8 +21,21 @@ function Layout.animationsEnabled()
   return true
 end
 
--- Cache of TrueType vector fonts keyed by logical role
+-- Cache of TrueType vector fonts keyed by logical role and quantized scale
 local fontCache = {}
+local activeFontScale = 1.0
+
+function Layout.setActiveContext(ctx)
+  if type(ctx) == "table" and type(ctx.fontScale) == "number" and ctx.fontScale > 0 then
+    activeFontScale = ctx.fontScale
+  else
+    activeFontScale = 1.0
+  end
+end
+
+function Layout.getActiveFontScale()
+  return activeFontScale
+end
 
 local UiFont = nil
 local okUi, uiMod = pcall(require, "src.render.UiFont")
@@ -81,10 +94,22 @@ function Layout.getContext(w, h, viewport)
   local isUltrawide = (aspect >= 1.9 or vw >= 1600)
 
   local dpiScale = 1.0
-  if love and love.window and love.window.getDPIScale then
+  if love and love.graphics and love.graphics.getPixelDimensions then
+    local okP, pw, ph = pcall(love.graphics.getPixelDimensions)
+    if okP and type(pw) == "number" and type(ph) == "number" and vw > 0 and vh > 0 and pw > 0 and ph > 0 then
+      dpiScale = math.max(pw / vw, ph / vh)
+    end
+  end
+  if dpiScale == 1.0 and love and love.window and love.window.getDPIScale then
     local ok, d = pcall(love.window.getDPIScale)
     if ok and type(d) == "number" and d > 0 then dpiScale = d end
   end
+
+  local rawRatio = isPortrait and (vw / 420) or (math.min(vw, vh) / 600)
+  local rawFontScale = (rawRatio >= 1.0)
+    and math.min(1.65, 1.0 + (rawRatio - 1.0) * 0.65)
+    or math.max(0.78, rawRatio)
+  local fontScale = math.floor(rawFontScale * 20 + 0.5) / 20
 
   local breakpoint = "md"
   if isUltraCompact then
@@ -132,6 +157,7 @@ function Layout.getContext(w, h, viewport)
     isUltraTallPortrait = isUltraTallPortrait,
     portraitContainerRatio = portraitContainerRatio,
     dpiScale = dpiScale,
+    fontScale = fontScale,
     breakpoint = breakpoint,
     scale = scale,
     padding = padding,
@@ -295,11 +321,13 @@ end
 function Layout.getFont(name, opts)
   opts = opts or {}
   local isCompact = opts.compact
-  local key = tostring(name) .. (isCompact and "_compact" or "_std")
-  if fontCache[key] then return fontCache[key] end
-
+  local fontScale = (not opts.unscaled and (opts.fontScale or activeFontScale)) or 1.0
+  local scaleTag = math.floor(fontScale * 20 + 0.5)
   local sizes = isCompact and COMPACT_FONT_SIZES or FONT_SIZES
-  local size = opts.size or sizes[name] or FONT_SIZES[name] or 13
+  local baseSize = opts.size or sizes[name] or FONT_SIZES[name] or 13
+  local size = math.max(8, math.floor(baseSize * fontScale + 0.5))
+  local key = tostring(name) .. (isCompact and "_compact" or "_std") .. "_" .. tostring(size) .. "_" .. tostring(scaleTag)
+  if fontCache[key] then return fontCache[key] end
 
   local f = nil
   if love and love.graphics and love.graphics.newFont then
@@ -333,6 +361,13 @@ function Layout.cleanText(text)
   text = text:gsub("<[Ll][Vv]>", "LV ")
   text = text:gsub("<[Pp][Ll][Aa][Yy][Ee][Rr]>", "PLAYER")
   text = text:gsub("<[Rr][Ii][Vv][Aa][Ll]>", "RIVAL")
+  text = text:gsub("<[Ll][Ii][Nn][Ee]>", "\n")
+  text = text:gsub("<[Nn][Ee][Xx][Tt]>", "\n")
+  text = text:gsub("<[Cc][Oo][Nn][Tt]>", " ")
+  text = text:gsub("<[Pp][Aa][Rr][Aa]>", "\n")
+  text = text:gsub("<[Ll][Ff]>", "\n")
+  text = text:gsub("<[Ss][Cc][Rr][Oo][Ll][Ll]>", " ")
+  text = text:gsub("<[Bb][Ss][Pp]>", " ")
   text = text:gsub("<[^>]+>", "")
 
   -- 2. Gen 3 GBA inline control codes & flow tokens
@@ -530,20 +565,20 @@ function Layout.drawText(text, x, y, opts)
 
   love.graphics.setColor(color[1] or 1, color[2] or 1, color[3] or 1, color[4] or 1)
 
-  local f = Layout.getFont(fontName)
+  local f = Layout.getFont(fontName, opts)
   if f and love.graphics.setFont and love.graphics.print then
     love.graphics.setFont(f)
     if w > 0 then
-      local tw = Layout.textWidth(text, fontName)
+      local tw = Layout.textWidth(text, fontName, opts)
       if tw > w then
-        while #text > 1 and Layout.textWidth(text .. "…", fontName) > w do
+        while #text > 1 and Layout.textWidth(text .. "…", fontName, opts) > w do
           text = text:sub(1, -2)
         end
         text = text .. "…"
       end
     end
 
-    local tw = Layout.textWidth(text, fontName)
+    local tw = Layout.textWidth(text, fontName, opts)
     local posX = x
     if align == "center" and w > 0 then
       posX = x + math.max(0, math.floor((w - tw) / 2))

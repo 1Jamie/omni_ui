@@ -60,6 +60,10 @@ function BaseAdapter:normalizeMon(mon, index)
     ability = mon.ability,
     nature = mon.nature,
     isShiny = mon.isShiny or false,
+    exp = tonumber(mon.experience or mon.exp),
+    experience = tonumber(mon.experience or mon.exp),
+    growthRate = (def and (def.growthRate or def.growth_rate or def.growth)) or mon.growthRate,
+    expProgress = BaseAdapter.calcExpRatio(mon, def, data),
     stats = stats,
     moves = mon.moves or {},
     raw = mon,
@@ -716,6 +720,29 @@ function BaseAdapter:getAreaInfo(speciesId, requestedRegion)
     availableRegions = { "kanto" },
     nests = nests,
   }
+end
+
+--- Compute 0..1 EXP progress toward the next level using engine Growth curves.
+function BaseAdapter.calcExpRatio(mon, def, data)
+  if not mon then return 0 end
+  local lvl = tonumber(mon.level) or 1
+  if lvl >= 100 then return 1 end
+  local exp = tonumber(mon.experience or mon.exp) or 0
+  local growthRate = (def and (def.growthRate or def.growth_rate)) or mon.growthRate
+  if not growthRate then return 0 end
+  local okGrowth, Growth = pcall(require, "src.pokemon.Growth")
+  if okGrowth and Growth and type(Growth.expForLevel) == "function" then
+    local rates = data and data.growth_rates
+    local okBase, base = pcall(Growth.expForLevel, growthRate, lvl, rates)
+    local okNext, nextLvl = pcall(Growth.expForLevel, growthRate, lvl + 1, rates)
+    if okBase and okNext and type(base) == "number" and type(nextLvl) == "number" then
+      local span = nextLvl - base
+      if span > 0 then
+        return math.max(0, math.min(1, (exp - base) / span))
+      end
+    end
+  end
+  return 0
 end
 
 --- Attach modern input controllers and navigation hooks to a screen state.

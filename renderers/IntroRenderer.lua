@@ -5,6 +5,121 @@ local Layout = require("mods.omni_ui.core.Layout")
 
 local IntroRenderer = {}
 
+local picCanvas = nil
+local picCache = {}
+local picCacheCount = 0
+
+--- Flood-fills connected outer white pixels from the edges of an ImageData
+--- to transparent, preserving internal white highlights inside sprite outlines.
+function IntroRenderer._stripOuterWhite(imgData)
+  if not imgData then return end
+  local w, h = imgData:getDimensions()
+  if w <= 0 or h <= 0 then return end
+  local total = w * h
+  local visited = {}
+  local qx, qy = {}, {}
+  local head, tail = 1, 0
+
+  local function isWhiteOrTransparent(r, g, b, a)
+    if a < 0.05 then return true end
+    return r > 0.95 and g > 0.95 and b > 0.95
+  end
+
+  local function enqueue(x, y)
+    if x < 0 or x >= w or y < 0 or y >= h then return end
+    local idx = y * w + x + 1
+    if visited[idx] then return end
+    local r, g, b, a = imgData:getPixel(x, y)
+    if isWhiteOrTransparent(r, g, b, a) then
+      visited[idx] = true
+      tail = tail + 1
+      qx[tail] = x
+      qy[tail] = y
+    end
+  end
+
+  for x = 0, w - 1 do
+    enqueue(x, 0)
+    enqueue(x, h - 1)
+  end
+  for y = 1, h - 2 do
+    enqueue(0, y)
+    enqueue(w - 1, y)
+  end
+
+  while head <= tail do
+    local x = qx[head]
+    local y = qy[head]
+    head = head + 1
+    local r, g, b, a = imgData:getPixel(x, y)
+    if a >= 0.05 then
+      imgData:setPixel(x, y, 0, 0, 0, 0)
+    end
+    enqueue(x + 1, y)
+    enqueue(x - 1, y)
+    enqueue(x, y + 1)
+    enqueue(x, y - 1)
+  end
+end
+
+local function makePicKey(s)
+  local c = s.picColors
+  local ck = ""
+  if type(c) == "table" then
+    for i = 1, #c do
+      local col = c[i]
+      if type(col) == "table" then
+        ck = ck .. string.format(",%.2f:%.2f:%.2f", col[1] or 0, col[2] or 0, col[3] or 0)
+      end
+    end
+  end
+  return table.concat({
+    tostring(s.pic),
+    tostring(s.picFlip or false),
+    tostring(s.picScale or 1),
+    tostring(s.picRot or 0),
+    tostring(s.picReveal or 1),
+    ck,
+  }, "|")
+end
+
+local function drawKeyedPic(oakSpeechState)
+  if not (love and love.graphics and love.graphics.newCanvas and love.graphics.newImage and oakSpeechState.pic) then
+    pcall(function() oakSpeechState:drawPic() end)
+    return
+  end
+  local key = makePicKey(oakSpeechState)
+  local img = picCache[key]
+  if not img then
+    if not picCanvas then
+      picCanvas = love.graphics.newCanvas(160, 144)
+      picCanvas:setFilter("nearest", "nearest")
+    end
+    local prevCanvas = love.graphics.getCanvas()
+    love.graphics.push("all")
+    love.graphics.origin()
+    love.graphics.setCanvas(picCanvas)
+    love.graphics.clear(0, 0, 0, 0)
+    love.graphics.setColor(1, 1, 1, 1)
+    pcall(function() oakSpeechState:drawPic() end)
+    love.graphics.pop()
+    love.graphics.setCanvas(prevCanvas)
+
+    local imgData = picCanvas:newImageData()
+    IntroRenderer._stripOuterWhite(imgData)
+    img = love.graphics.newImage(imgData)
+    img:setFilter("nearest", "nearest")
+    if picCacheCount >= 16 then
+      picCache = {}
+      picCacheCount = 0
+    end
+    picCache[key] = img
+    picCacheCount = picCacheCount + 1
+  end
+  love.graphics.setColor(1, 1, 1, oakSpeechState.picAlpha or 1)
+  love.graphics.draw(img, 0, 0)
+end
+
 function IntroRenderer.draw(game, state, vw, vh, theme, subState, viewport)
   -- Intro UI overlay rendering (dialogue, menus, and naming handle their own UI cards in ModernOverlay)
 end
@@ -118,7 +233,7 @@ function IntroRenderer.composeIntroScene(renderer, ctx, theme, oakSpeechState, g
     love.graphics.translate(ox, effectiveOy)
     love.graphics.scale(sx, sy)
     if oakSpeechState.drawPic then
-      pcall(function() oakSpeechState:drawPic() end)
+      drawKeyedPic(oakSpeechState)
     end
     if oakSpeechState.drawPlayerIcon then
       pcall(function() oakSpeechState:drawPlayerIcon() end)

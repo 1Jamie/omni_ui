@@ -672,7 +672,18 @@ end
 
 local function usableMoveText(raw)
   if type(raw) ~= "string" then return nil end
-  local text = raw:gsub("\n", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+  local text = raw
+    :gsub("<[Ll][Ii][Nn][Ee]>", " ")
+    :gsub("<[Nn][Ee][Xx][Tt]>", " ")
+    :gsub("<[Cc][Oo][Nn][Tt]>", " ")
+    :gsub("<[Pp][Aa][Rr][Aa]>", " ")
+    :gsub("<[Ll][Ff]>", " ")
+    :gsub("<[Ss][Cc][Rr][Oo][Ll][Ll]>", " ")
+    :gsub("<[Bb][Ss][Pp]>", " ")
+    :gsub("\n", " ")
+    :gsub("%s+", " ")
+    :gsub("^%s+", "")
+    :gsub("%s+$", "")
   if text == "" or text == "?" or text == "???" or text == "---" or text == "--" then return nil end
   if text:match("^A .+ technique used in battle%.?$") then return nil end
   return text

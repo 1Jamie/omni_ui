@@ -1653,6 +1653,157 @@ for _, themeId in ipairs(testThemes) do
 
   local okParty = pcall(ModernOverlay.drawParty, fakeGame, { screenId = "PartyMenu", cursor = 1 }, 760, 480, t)
   T.eq(okParty, true, ("Theme [%s] renders Party cleanly"):format(themeId))
+  -- 1. Gen 1/2 EXP ratio calculation via BaseAdapter.calcExpRatio & Gen2Adapter
+  do
+    local BaseAdapter = require("mods.omni_ui.adapters.BaseAdapter")
+    local Gen1Adapter = require("mods.omni_ui.adapters.Gen1Adapter")
+    local Gen2Adapter = require("mods.omni_ui.adapters.Gen2Adapter")
+    local Growth = require("src.pokemon.Growth")
+    local lv5 = Growth.expForLevel("MEDIUM_FAST", 5)
+    local lv6 = Growth.expForLevel("MEDIUM_FAST", 6)
+    local midExp = math.floor((lv5 + lv6) / 2)
+    local r = BaseAdapter.calcExpRatio({ level = 5, exp = midExp }, { growthRate = "MEDIUM_FAST" }, {})
+    T.eq(math.abs(r - 0.5) < 0.05, true, "BaseAdapter.calcExpRatio computes ~0.5 at midpoint EXP")
+    local r0 = BaseAdapter.calcExpRatio({ level = 5, exp = lv5 }, { growthRate = "MEDIUM_FAST" }, {})
+    T.eq(r0, 0, "BaseAdapter.calcExpRatio is 0 at exact level threshold")
+
+    local g1Battle = { isBattleState = true, player = { mon = { species = "PIKACHU", level = 5, exp = midExp, hp = 20 }, maxHP = 20, shownHP = 20 } }
+    local g1 = Gen1Adapter.new({
+      data = { pokemon = { PIKACHU = { name = "PIKACHU", types = { "ELECTRIC" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g1Battle }, top = function() return g1Battle end },
+    })
+    local g1Cache = g1:updateBattleInfo()
+    T.eq(math.abs((g1Cache.player.expRatio or 0) - 0.5) < 0.05, true, "Gen1Adapter sets player.expRatio from Growth curve")
+
+    local g2Mon = { species = "TOTODILE", level = 5, exp = lv5, hp = 20, stats = { hp = 20 } }
+    local g2Battle = { isGen2BattleState = true, player = { mon = g2Mon, maxHP = 20, shownHP = 20 } }
+    local g2 = Gen2Adapter.new({
+      data = { pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g2Battle }, top = function() return g2Battle end },
+    })
+    local g2c1 = g2:updateBattleInfo()
+    T.eq(g2c1.player.expRatio, 0, "Gen2Adapter starts at expRatio=0 at level threshold")
+    g2Mon.exp = midExp
+    local g2c2 = g2:updateBattleInfo()
+    T.eq(math.abs((g2c2.player.expRatio or 0) - 0.5) < 0.05, true, "Gen2Adapter updates expRatio dynamically instead of staying cached")
+
+    local g2ExpMon = { species = "TOTODILE", level = 5, experience = midExp, hp = 20, stats = { hp = 20 } }
+    local g2ScreenState = { isGen2BattleState = true, shownLevel = 5, shownExp = 48, player = { mon = g2ExpMon, maxHP = 20, shownHP = 20 } }
+    local g2ScreenAdapter = Gen2Adapter.new({
+      data = { pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g2ScreenState }, top = function() return g2ScreenState end },
+    })
+    local g2cs = g2ScreenAdapter:updateBattleInfo()
+    T.eq(g2cs.player.expRatio, 48 / 64, "Gen2Adapter reads live animated screen.shownExp when present")
+    T.eq(g2cs.player.expAnimated, true, "Gen2Adapter marks shownExp-driven bar as engine-animated")
+    T.eq(g2cs.player.exp, midExp, "Gen2Adapter reads pMon.experience")
+
+    local BattleRenderer = require("mods.omni_ui.renderers.BattleRenderer")
+    BattleRenderer._expTween = {}
+    local r1 = BattleRenderer.tweenExp("test_lvlup", 1.0, 5, "PIKACHU")
+    T.eq(r1, 1.0, "tweenExp starts at 1.0 at level 5")
+    local r2 = BattleRenderer.tweenExp("test_lvlup", 1.0, 6, "PIKACHU")
+    T.eq(r2, 1.0, "tweenExp holds at 1.0 on level 6 while targetRatio is still 1.0 (no second full fill)")
+    local r3 = BattleRenderer.tweenExp("test_lvlup", 0.25, 6, "PIKACHU")
+    T.eq(r3 < 0.25, true, "tweenExp resets to 0 and fills up once targetRatio drops below 1.0")
+
+    -- Verify Gen 1 & Gen 2 getParty() / normalizeMon() preserve exp & expProgress for Party & Summary
+    local g1PartyGame = {
+      data = { pokemon = { PIKACHU = { name = "PIKACHU", types = { "ELECTRIC" }, growthRate = "MEDIUM_FAST" } } },
+      save = { party = { { species = "PIKACHU", level = 5, exp = midExp, hp = 20, stats = { hp = 20 } } } },
+    }
+    local g1Norm = Gen1Adapter.new(g1PartyGame):getParty()
+    T.eq(g1Norm[1].exp, midExp, "Gen1Adapter:getParty preserves mon.exp")
+    T.eq(math.abs((g1Norm[1].expProgress or 0) - 0.5) < 0.05, true, "Gen1Adapter:getParty computes expProgress")
+
+    local g2PartyGame = {
+      gameVersion = "crystal",
+      data = {
+        pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } },
+        sprites = { front = { TOTODILE = { getDimensions = function() return 56, 56 end, getWidth = function() return 56 end, getHeight = function() return 56 end } } },
+      },
+      save = { party = { { species = "TOTODILE", level = 5, experience = midExp, hp = 20, moves = {}, stats = { hp = 20, attack = 10, defense = 10, speed = 10, spAttack = 10, spDefense = 10, special = 10 } } } },
+    }
+    local g2Norm = Gen2Adapter.new(g2PartyGame):getParty()
+    T.eq(g2Norm[1].exp, midExp, "Gen2Adapter:getParty maps mon.experience to norm.exp")
+    T.eq(math.abs((g2Norm[1].expProgress or 0) - 0.5) < 0.05, true, "Gen2Adapter:getParty computes expProgress from experience")
+
+    ;(function()
+      local PartyRenderer = require("mods.omni_ui.renderers.PartyRenderer")
+      local SummaryRenderer = require("mods.omni_ui.renderers.SummaryRenderer")
+      local SpriteHelper = require("mods.omni_ui.core.SpriteHelper")
+      local prevDrawPic = SpriteHelper.drawFrontPic
+      SpriteHelper.drawFrontPic = function() end
+      local curT = Theme.get()
+      local okP = pcall(PartyRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1 }, 800, 600, curT, nil)
+      T.eq(okP, true, "PartyRenderer renders Gen 2 party EXP and HP layout cleanly")
+      local okS = pcall(SummaryRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1, page = 1 }, 800, 600, curT)
+      T.eq(okS, true, "SummaryRenderer renders Gen 2 summary EXP card cleanly in landscape")
+      local okSP = pcall(SummaryRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1, page = 1 }, 390, 844, curT)
+      T.eq(okSP, true, "SummaryRenderer renders Gen 2 summary EXP card cleanly in portrait")
+      SpriteHelper.drawFrontPic = prevDrawPic
+    end)()
+  end
+
+  -- 2. IntroRenderer._stripOuterWhite removes outer white square but preserves inner white highlights
+  do
+    local IntroRenderer = require("mods.omni_ui.renderers.IntroRenderer")
+    local pixels = {}
+    for y = 0, 4 do
+      pixels[y] = {}
+      for x = 0, 4 do
+        if x >= 1 and x <= 3 and y >= 1 and y <= 3 then
+          if x == 2 and y == 2 then
+            pixels[y][x] = { 1, 1, 1, 1 } -- enclosed white highlight
+          else
+            pixels[y][x] = { 0, 0, 0, 1 } -- black outline
+          end
+        else
+          pixels[y][x] = { 1, 1, 1, 1 } -- outer white background
+        end
+      end
+    end
+    local mockImgData = {
+      getDimensions = function() return 5, 5 end,
+      getPixel = function(_, x, y) local p = pixels[y][x]; return p[1], p[2], p[3], p[4] end,
+      setPixel = function(_, x, y, r, g, b, a) pixels[y][x] = { r, g, b, a } end,
+    }
+    IntroRenderer._stripOuterWhite(mockImgData)
+    T.eq(pixels[0][0][4], 0, "Outer white pixel at (0,0) becomes transparent")
+    T.eq(pixels[2][2][4], 1, "Enclosed white highlight at (2,2) stays opaque")
+  end
+
+  -- 3. Gen 3 boot main menu OPTION transitions to options screen in getActiveScreen
+  do
+    local Stack = require("src.ui.game3.stack")
+    local prevLayers = Stack._layers
+    local fakeOpt = { screenId = "Game3OptionsMenu", isMenu = true, open = true, _pages = { { top = true, rows = {} } } }
+    Stack._layers = { { id = "option", mod = fakeOpt } }
+    local bootGame = {
+      phase = "boot",
+      boot = { phase = "menu", custom = { menu = { screenId = "MainMenu", state = "options", options = fakeOpt } } },
+    }
+    local k, st = ModernOverlay.getActiveScreen(bootGame)
+    T.eq(k, "options", "getActiveScreen resolves option stack layer during Gen 3 boot menu phase")
+    T.eq(st, fakeOpt, "getActiveScreen returns the active options module")
+    Stack._layers = prevLayers
+  end
+
+  -- 4. Layout DPI/viewport font scaling adapts cleanly across portrait and high-res displays
+  do
+    local Layout = require("mods.omni_ui.core.Layout")
+    local ctxPort = Layout.getContext(360, 780)
+    local ctxRef = Layout.getContext(800, 600)
+    local ctxFhd = Layout.getContext(1920, 1080)
+    T.eq(ctxRef.fontScale, 1.0, "Reference 800x600 viewport uses fontScale=1.0")
+    T.eq(ctxPort.fontScale < 1.0 and ctxPort.fontScale >= 0.78, true, "Compact 360x780 portrait scales font down smoothly")
+    T.eq(ctxFhd.fontScale > 1.3 and ctxFhd.fontScale <= 1.65, true, "1920x1080 display scales font up cleanly")
+    Layout.setActiveContext(ctxRef)
+
+    local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
+    T.eq(MoveDatabase.getDescription("TACKLE", { description = "A full-body charge<NEXT>attack." }), "A full-body charge attack.", "MoveDatabase preserves space across Gen 1/2 <NEXT> line-break tokens")
+    T.eq(Layout.cleanText("A full-body charge<NEXT>attack."), "A full-body charge\nattack.", "Layout.cleanText converts <NEXT> to newline instead of concatenating words")
+  end
 end
 
 -- Reset back to default dark theme
@@ -3983,7 +4134,7 @@ do
       local okConfirmDraw = pcall(NamingRenderer.draw, namingGame, namingConfirmState, 800, 600, t)
       T.eq(okConfirmDraw, true, "NamingRenderer renders confirmation modal dialog cleanly")
     end
-    (function()
+    ;(function()
       -- 11. Test Gen2Adapter Data Normalization & Subsystems
       local Gen2Adapter = require("mods.omni_ui.adapters.Gen2Adapter")
       local mockGame2 = {
@@ -6123,7 +6274,7 @@ end
     -- =========================================================================
     -- GEN 3 PHASE 1: COMPREHENSIVE TESTS FOR STATE CONTRACTS & RUNTIME DETAILS
     -- =========================================================================
-    (function()
+    ;(function()
       local StarterRenderer = require("mods.omni_ui.renderers.StarterRenderer")
     local DialogueRenderer = require("mods.omni_ui.renderers.DialogueRenderer")
     local NamingRenderer = require("mods.omni_ui.renderers.NamingRenderer")
@@ -6786,7 +6937,7 @@ end
     -- =========================================================================
     -- Gen 3 Pause Sub-Menu Adapter & Plumbing Test Suite
     -- =========================================================================
-    (function()
+    ;(function()
       local Gen3Adapter = require("mods.omni_ui.adapters.Gen3Adapter")
       local PartyRenderer = require("mods.omni_ui.renderers.PartyRenderer")
       local SummaryRenderer = require("mods.omni_ui.renderers.SummaryRenderer")
@@ -9966,6 +10117,157 @@ do
   local wrappedSkin = G3Screens.skin("summary", { version = "emerald" })
   wrappedSkin.draw({})
   T.eq(modDrew, false, "Screens.skin re-wraps mod-overridden skin.draw while overlay is active")
+  -- 1. Gen 1/2 EXP ratio calculation via BaseAdapter.calcExpRatio & Gen2Adapter
+  do
+    local BaseAdapter = require("mods.omni_ui.adapters.BaseAdapter")
+    local Gen1Adapter = require("mods.omni_ui.adapters.Gen1Adapter")
+    local Gen2Adapter = require("mods.omni_ui.adapters.Gen2Adapter")
+    local Growth = require("src.pokemon.Growth")
+    local lv5 = Growth.expForLevel("MEDIUM_FAST", 5)
+    local lv6 = Growth.expForLevel("MEDIUM_FAST", 6)
+    local midExp = math.floor((lv5 + lv6) / 2)
+    local r = BaseAdapter.calcExpRatio({ level = 5, exp = midExp }, { growthRate = "MEDIUM_FAST" }, {})
+    T.eq(math.abs(r - 0.5) < 0.05, true, "BaseAdapter.calcExpRatio computes ~0.5 at midpoint EXP")
+    local r0 = BaseAdapter.calcExpRatio({ level = 5, exp = lv5 }, { growthRate = "MEDIUM_FAST" }, {})
+    T.eq(r0, 0, "BaseAdapter.calcExpRatio is 0 at exact level threshold")
+
+    local g1Battle = { isBattleState = true, player = { mon = { species = "PIKACHU", level = 5, exp = midExp, hp = 20 }, maxHP = 20, shownHP = 20 } }
+    local g1 = Gen1Adapter.new({
+      data = { pokemon = { PIKACHU = { name = "PIKACHU", types = { "ELECTRIC" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g1Battle }, top = function() return g1Battle end },
+    })
+    local g1Cache = g1:updateBattleInfo()
+    T.eq(math.abs((g1Cache.player.expRatio or 0) - 0.5) < 0.05, true, "Gen1Adapter sets player.expRatio from Growth curve")
+
+    local g2Mon = { species = "TOTODILE", level = 5, exp = lv5, hp = 20, stats = { hp = 20 } }
+    local g2Battle = { isGen2BattleState = true, player = { mon = g2Mon, maxHP = 20, shownHP = 20 } }
+    local g2 = Gen2Adapter.new({
+      data = { pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g2Battle }, top = function() return g2Battle end },
+    })
+    local g2c1 = g2:updateBattleInfo()
+    T.eq(g2c1.player.expRatio, 0, "Gen2Adapter starts at expRatio=0 at level threshold")
+    g2Mon.exp = midExp
+    local g2c2 = g2:updateBattleInfo()
+    T.eq(math.abs((g2c2.player.expRatio or 0) - 0.5) < 0.05, true, "Gen2Adapter updates expRatio dynamically instead of staying cached")
+
+    local g2ExpMon = { species = "TOTODILE", level = 5, experience = midExp, hp = 20, stats = { hp = 20 } }
+    local g2ScreenState = { isGen2BattleState = true, shownLevel = 5, shownExp = 48, player = { mon = g2ExpMon, maxHP = 20, shownHP = 20 } }
+    local g2ScreenAdapter = Gen2Adapter.new({
+      data = { pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } } },
+      stack = { states = { g2ScreenState }, top = function() return g2ScreenState end },
+    })
+    local g2cs = g2ScreenAdapter:updateBattleInfo()
+    T.eq(g2cs.player.expRatio, 48 / 64, "Gen2Adapter reads live animated screen.shownExp when present")
+    T.eq(g2cs.player.expAnimated, true, "Gen2Adapter marks shownExp-driven bar as engine-animated")
+    T.eq(g2cs.player.exp, midExp, "Gen2Adapter reads pMon.experience")
+
+    local BattleRenderer = require("mods.omni_ui.renderers.BattleRenderer")
+    BattleRenderer._expTween = {}
+    local r1 = BattleRenderer.tweenExp("test_lvlup", 1.0, 5, "PIKACHU")
+    T.eq(r1, 1.0, "tweenExp starts at 1.0 at level 5")
+    local r2 = BattleRenderer.tweenExp("test_lvlup", 1.0, 6, "PIKACHU")
+    T.eq(r2, 1.0, "tweenExp holds at 1.0 on level 6 while targetRatio is still 1.0 (no second full fill)")
+    local r3 = BattleRenderer.tweenExp("test_lvlup", 0.25, 6, "PIKACHU")
+    T.eq(r3 < 0.25, true, "tweenExp resets to 0 and fills up once targetRatio drops below 1.0")
+
+    -- Verify Gen 1 & Gen 2 getParty() / normalizeMon() preserve exp & expProgress for Party & Summary
+    local g1PartyGame = {
+      data = { pokemon = { PIKACHU = { name = "PIKACHU", types = { "ELECTRIC" }, growthRate = "MEDIUM_FAST" } } },
+      save = { party = { { species = "PIKACHU", level = 5, exp = midExp, hp = 20, stats = { hp = 20 } } } },
+    }
+    local g1Norm = Gen1Adapter.new(g1PartyGame):getParty()
+    T.eq(g1Norm[1].exp, midExp, "Gen1Adapter:getParty preserves mon.exp")
+    T.eq(math.abs((g1Norm[1].expProgress or 0) - 0.5) < 0.05, true, "Gen1Adapter:getParty computes expProgress")
+
+    local g2PartyGame = {
+      gameVersion = "crystal",
+      data = {
+        pokemon = { TOTODILE = { name = "TOTODILE", types = { "WATER" }, growthRate = "MEDIUM_FAST" } },
+        sprites = { front = { TOTODILE = { getDimensions = function() return 56, 56 end, getWidth = function() return 56 end, getHeight = function() return 56 end } } },
+      },
+      save = { party = { { species = "TOTODILE", level = 5, experience = midExp, hp = 20, moves = {}, stats = { hp = 20, attack = 10, defense = 10, speed = 10, spAttack = 10, spDefense = 10, special = 10 } } } },
+    }
+    local g2Norm = Gen2Adapter.new(g2PartyGame):getParty()
+    T.eq(g2Norm[1].exp, midExp, "Gen2Adapter:getParty maps mon.experience to norm.exp")
+    T.eq(math.abs((g2Norm[1].expProgress or 0) - 0.5) < 0.05, true, "Gen2Adapter:getParty computes expProgress from experience")
+
+    ;(function()
+      local PartyRenderer = require("mods.omni_ui.renderers.PartyRenderer")
+      local SummaryRenderer = require("mods.omni_ui.renderers.SummaryRenderer")
+      local SpriteHelper = require("mods.omni_ui.core.SpriteHelper")
+      local prevDrawPic = SpriteHelper.drawFrontPic
+      SpriteHelper.drawFrontPic = function() end
+      local curT = Theme.get()
+      local okP = pcall(PartyRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1 }, 800, 600, curT, nil)
+      T.eq(okP, true, "PartyRenderer renders Gen 2 party EXP and HP layout cleanly")
+      local okS = pcall(SummaryRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1, page = 1 }, 800, 600, curT)
+      T.eq(okS, true, "SummaryRenderer renders Gen 2 summary EXP card cleanly in landscape")
+      local okSP = pcall(SummaryRenderer.draw, g2PartyGame, { party = g2PartyGame.save.party, index = 1, page = 1 }, 390, 844, curT)
+      T.eq(okSP, true, "SummaryRenderer renders Gen 2 summary EXP card cleanly in portrait")
+      SpriteHelper.drawFrontPic = prevDrawPic
+    end)()
+  end
+
+  -- 2. IntroRenderer._stripOuterWhite removes outer white square but preserves inner white highlights
+  do
+    local IntroRenderer = require("mods.omni_ui.renderers.IntroRenderer")
+    local pixels = {}
+    for y = 0, 4 do
+      pixels[y] = {}
+      for x = 0, 4 do
+        if x >= 1 and x <= 3 and y >= 1 and y <= 3 then
+          if x == 2 and y == 2 then
+            pixels[y][x] = { 1, 1, 1, 1 } -- enclosed white highlight
+          else
+            pixels[y][x] = { 0, 0, 0, 1 } -- black outline
+          end
+        else
+          pixels[y][x] = { 1, 1, 1, 1 } -- outer white background
+        end
+      end
+    end
+    local mockImgData = {
+      getDimensions = function() return 5, 5 end,
+      getPixel = function(_, x, y) local p = pixels[y][x]; return p[1], p[2], p[3], p[4] end,
+      setPixel = function(_, x, y, r, g, b, a) pixels[y][x] = { r, g, b, a } end,
+    }
+    IntroRenderer._stripOuterWhite(mockImgData)
+    T.eq(pixels[0][0][4], 0, "Outer white pixel at (0,0) becomes transparent")
+    T.eq(pixels[2][2][4], 1, "Enclosed white highlight at (2,2) stays opaque")
+  end
+
+  -- 3. Gen 3 boot main menu OPTION transitions to options screen in getActiveScreen
+  do
+    local Stack = require("src.ui.game3.stack")
+    local prevLayers = Stack._layers
+    local fakeOpt = { screenId = "Game3OptionsMenu", isMenu = true, open = true, _pages = { { top = true, rows = {} } } }
+    Stack._layers = { { id = "option", mod = fakeOpt } }
+    local bootGame = {
+      phase = "boot",
+      boot = { phase = "menu", custom = { menu = { screenId = "MainMenu", state = "options", options = fakeOpt } } },
+    }
+    local k, st = ModernOverlay.getActiveScreen(bootGame)
+    T.eq(k, "options", "getActiveScreen resolves option stack layer during Gen 3 boot menu phase")
+    T.eq(st, fakeOpt, "getActiveScreen returns the active options module")
+    Stack._layers = prevLayers
+  end
+
+  -- 4. Layout DPI/viewport font scaling adapts cleanly across portrait and high-res displays
+  do
+    local Layout = require("mods.omni_ui.core.Layout")
+    local ctxPort = Layout.getContext(360, 780)
+    local ctxRef = Layout.getContext(800, 600)
+    local ctxFhd = Layout.getContext(1920, 1080)
+    T.eq(ctxRef.fontScale, 1.0, "Reference 800x600 viewport uses fontScale=1.0")
+    T.eq(ctxPort.fontScale < 1.0 and ctxPort.fontScale >= 0.78, true, "Compact 360x780 portrait scales font down smoothly")
+    T.eq(ctxFhd.fontScale > 1.3 and ctxFhd.fontScale <= 1.65, true, "1920x1080 display scales font up cleanly")
+    Layout.setActiveContext(ctxRef)
+
+    local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
+    T.eq(MoveDatabase.getDescription("TACKLE", { description = "A full-body charge<NEXT>attack." }), "A full-body charge attack.", "MoveDatabase preserves space across Gen 1/2 <NEXT> line-break tokens")
+    T.eq(Layout.cleanText("A full-body charge<NEXT>attack."), "A full-body charge\nattack.", "Layout.cleanText converts <NEXT> to newline instead of concatenating words")
+  end
 end
 
 -- Reset back to default dark theme

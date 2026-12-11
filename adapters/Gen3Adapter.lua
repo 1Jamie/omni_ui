@@ -1085,7 +1085,10 @@ local function fillBattleSlot(slot, battler, data, side)
   slot.exp = mon.exp or 0
   if Anim and Anim.displayExpRatio and (side == "player" or side == 0 or side == 2) then
     local expRatio = Anim.displayExpRatio(side, battler)
-    if type(expRatio) == "number" then slot.expRatio = math.max(0, math.min(1, expRatio)) end
+    if type(expRatio) == "number" then
+      slot.expRatio = math.max(0, math.min(1, expRatio))
+      slot.expAnimated = true
+    end
   end
 end
 

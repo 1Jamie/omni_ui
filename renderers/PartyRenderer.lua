@@ -10,7 +10,7 @@ local PartyRenderer = {}
 
 local okGrowth, Growth = pcall(require, "src.pokemon.Growth")
 
-local function getExpRatio(mon, def)
+local function getExpRatio(mon, def, data)
   if not mon then return 0 end
   local curLevel = tonumber(mon.level or 1) or 1
   if curLevel >= 100 then return 1.0 end
@@ -24,7 +24,7 @@ local function getExpRatio(mon, def)
     return math.max(0, math.min(1.0, p))
   end
 
-  local curExp = tonumber(mon.exp)
+  local curExp = tonumber(mon.exp or mon.experience)
   if mon.curLevelExp and mon.expNext and curExp then
     local baseExp = tonumber(mon.curLevelExp) or 0
     local nextExp = tonumber(mon.expNext) or (baseExp + 100)
@@ -33,9 +33,10 @@ local function getExpRatio(mon, def)
   end
 
   if okGrowth and Growth and Growth.expForLevel then
-    local growthRate = mon.growthRate or (def and (def.growthRate or def.growth)) or "MEDIUM_FAST"
-    local baseExp = tonumber(Growth.expForLevel(growthRate, curLevel) or 0)
-    local nextExp = tonumber(Growth.expForLevel(growthRate, curLevel + 1) or (baseExp + 100))
+    local growthRate = mon.growthRate or (def and (def.growthRate or def.growth_rate or def.growth)) or "MEDIUM_FAST"
+    local rates = data and data.growth_rates
+    local baseExp = tonumber(Growth.expForLevel(growthRate, curLevel, rates) or 0)
+    local nextExp = tonumber(Growth.expForLevel(growthRate, curLevel + 1, rates) or (baseExp + 100))
     local denom = math.max(1, nextExp - baseExp)
     if curExp then
       return math.max(0, math.min(1.0, (curExp - baseExp) / denom))
@@ -378,19 +379,25 @@ function PartyRenderer.draw(game, state, w, h, theme, subState, animProgress)
         if not isEgg then
           local barW = math.min(120, math.floor(w * 0.36))
           local barX = w - barW - 10
-          if cardH >= 48 then
-            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), barX, row2Y - 3, { font = "tiny", color = theme.textDim })
-            Layout.drawHealthBar(barX, row2Y + 9, barW, 4, curHp, maxHp)
-            local expRatio = getExpRatio(mon, def)
+          local tinyH = Layout.textHeight("tiny")
+          if cardH >= math.max(48, tinyH + 24) then
+            local expBarY = cy + cardH - 6
+            local hpBarY = expBarY - 7
+            local hpTextY = hpBarY - tinyH - 1
+            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), barX, hpTextY, { font = "tiny", color = theme.textDim })
+            Layout.drawHealthBar(barX, hpBarY, barW, 4, curHp, maxHp)
+            local expRatio = getExpRatio(mon, def, game and game.data)
             local expColor = theme.colors.accent or { 0.25, 0.65, 0.95 }
-            Layout.drawHealthBar(barX, row2Y + 16, barW, 2, math.floor(expRatio * 1000), 1000, {
+            Layout.drawHealthBar(barX, expBarY, barW, 2, math.floor(expRatio * 1000), 1000, {
               color = expColor,
               trackColor = theme.colors.surface or theme.colors.surfaceHigh,
             })
           else
             -- Cull EXP bar when vertical space is constrained on mobile portrait
-            Layout.drawHealthBar(barX, row2Y + 12, barW, 4, curHp, maxHp)
-            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), barX, row2Y - 2, { font = "tiny", color = theme.textDim })
+            local hpBarY = cy + cardH - 8
+            local hpTextY = hpBarY - tinyH - 1
+            Layout.drawHealthBar(barX, hpBarY, barW, 4, curHp, maxHp)
+            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), barX, hpTextY, { font = "tiny", color = theme.textDim })
           end
         end
       else
@@ -467,13 +474,15 @@ function PartyRenderer.draw(game, state, w, h, theme, subState, animProgress)
         end
 
         if not isEgg then
-          if cardH >= 46 then
-            local hpBarY = row2Y - 2
-            local expBarY = row2Y + 6
-            local expRatio = getExpRatio(mon, def)
+          local tinyH = Layout.textHeight("tiny")
+          if cardH >= math.max(46, tinyH + 26) then
+            local expBarY = cy + cardH - 8
+            local hpBarY = expBarY - 8
+            local hpTextY = hpBarY - tinyH - 2
+            local expRatio = getExpRatio(mon, def, game and game.data)
             local expColor = theme.colors.accent or { 0.25, 0.65, 0.95 }
 
-            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), rightX, hpBarY - 11, { font = "tiny", color = theme.textDim })
+            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), rightX, hpTextY, { font = "tiny", color = theme.textDim })
             Layout.drawHealthBar(rightX, hpBarY, rightW, 5, curHp, maxHp)
             Layout.drawHealthBar(rightX, expBarY, rightW, 3, math.floor(expRatio * 1000), 1000, {
               color = expColor,
@@ -481,8 +490,10 @@ function PartyRenderer.draw(game, state, w, h, theme, subState, animProgress)
             })
           else
             -- Cull EXP bar when vertical space is constrained
-            Layout.drawHealthBar(rightX, row2Y, rightW, 5, curHp, maxHp)
-            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), rightX, row2Y - 12, { font = "tiny", color = theme.textDim })
+            local hpBarY = cy + cardH - 10
+            local hpTextY = hpBarY - tinyH - 2
+            Layout.drawHealthBar(rightX, hpBarY, rightW, 5, curHp, maxHp)
+            Layout.drawText(("HP %d/%d"):format(curHp, maxHp), rightX, hpTextY, { font = "tiny", color = theme.textDim })
           end
         end
       end

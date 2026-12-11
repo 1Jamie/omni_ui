@@ -347,14 +347,24 @@ function SummaryRenderer.draw(game, state, w, h, theme)
   local HookBoundary = require("mods.omni_ui.core.HookBoundary")
 
   -- Growth and Experience Calculations
-  local growthRate = mon.growthRate or (def and (def.growthRate or def.growth)) or "MEDIUM_FAST"
+  local growthRate = mon.growthRate or (def and (def.growthRate or def.growth_rate or def.growth)) or "MEDIUM_FAST"
+  local growthRates = game and game.data and game.data.growth_rates
   local curLevel = tonumber(mon.level or 1)
-  local curExp = tonumber(mon.exp or Growth.expForLevel(growthRate, curLevel))
-  local curLvlBaseExp = mon.curLevelExp or Growth.expForLevel(growthRate, curLevel)
-  local nextLvlExp = mon.expNext or ((curLevel < 100) and Growth.expForLevel(growthRate, curLevel + 1) or curExp)
+  local rawExp = tonumber(mon.exp or mon.experience)
+  local curExp = rawExp or tonumber(Growth.expForLevel(growthRate, curLevel, growthRates)) or 0
+  local curLvlBaseExp = mon.curLevelExp or tonumber(Growth.expForLevel(growthRate, curLevel, growthRates)) or 0
+  local nextLvlExp = mon.expNext or ((curLevel < 100) and tonumber(Growth.expForLevel(growthRate, curLevel + 1, growthRates)) or curExp)
   local expToNext = mon.expNeeded or ((curLevel < 100) and math.max(0, nextLvlExp - curExp) or 0)
   local expDenominator = math.max(1, nextLvlExp - curLvlBaseExp)
-  local expProgress = mon.expPercent or ((curLevel >= 100) and 1.0 or math.max(0, math.min(1.0, (curExp - curLvlBaseExp) / expDenominator)))
+  local expProgress = mon.expProgress
+  if type(expProgress) ~= "number" then
+    if type(mon.expPercent) == "number" then
+      expProgress = (mon.expPercent > 1.0) and (mon.expPercent / 100) or mon.expPercent
+    else
+      expProgress = (curLevel >= 100) and 1.0 or math.max(0, math.min(1.0, (curExp - curLvlBaseExp) / expDenominator))
+    end
+  end
+  expProgress = math.max(0, math.min(1.0, expProgress))
 
   -- Trainer and Met Origin Information
   local otName = mon.otName or mon.ot or (game.save and game.save.player and game.save.player.name) or (game.session and (game.session.playerName or game.session.name)) or "RED"
@@ -553,17 +563,24 @@ function SummaryRenderer.draw(game, state, w, h, theme)
 
       -- Experience & Level Progress Card
       local expBoxY = 64 + #statRows * (statSlotH + statGap) + 6
-      local expBoxH = 76
+      local capH = Layout.textHeight("caption")
+      local headH = Layout.textHeight("headline")
+      local tinyH = Layout.textHeight("tiny")
+      local titleY = expBoxY + 6
+      local valsY = titleY + capH + 2
+      local barY = valsY + headH + 4
+      local progY = barY + 9
+      local expBoxH = math.max(76, (progY - expBoxY) + tinyH + 6)
       Layout.drawSlot(rx + 14, expBoxY, rw - 28, expBoxH, { color = theme.surfaceHigh, borderColor = theme.border, radius = 8 })
-      Layout.drawText("EXPERIENCE & GROWTH", rx + 24, expBoxY + 8, { font = "caption", color = theme.textDim, bold = true })
+      Layout.drawText("EXPERIENCE & GROWTH", rx + 24, titleY, { font = "caption", color = theme.textDim, bold = true })
 
-      local expColW = math.floor((rw - 56) / 2)
-      Layout.drawText(("TOTAL EXP: %d"):format(curExp), rx + 24, expBoxY + 28, { font = "headline", color = theme.heading, bold = true })
+      local expInnerW = rw - 48
+      Layout.drawText(("TOTAL EXP: %d"):format(curExp), rx + 24, valsY, { font = "headline", color = theme.heading, bold = true })
       local nextExpText = (curLevel >= 100) and "MAX LEVEL" or ("TO NEXT LV: %d"):format(expToNext)
-      Layout.drawText(nextExpText, rx + 24 + expColW, expBoxY + 28, { font = "headline", color = (curLevel >= 100) and theme.hpGreen or theme.accent, bold = true })
+      Layout.drawText(nextExpText, rx + 24, valsY, { font = "headline", color = (curLevel >= 100) and theme.hpGreen or theme.accent, bold = true, align = "right", width = expInnerW })
 
-      Layout.drawHealthBar(rx + 24, expBoxY + 52, rw - 48, 6, curExp - curLvlBaseExp, expDenominator, { color = theme.colors.accent or { 0.4, 0.6, 1.0 } })
-      Layout.drawText(("Lv. %d Progress (%d%%)"):format(curLevel, math.floor(expProgress * 100)), rx + 24, expBoxY + 60, { font = "tiny", color = theme.textDim })
+      Layout.drawHealthBar(rx + 24, barY, expInnerW, 6, math.floor(expProgress * 1000), 1000, { color = theme.colors.accent or { 0.4, 0.6, 1.0 } })
+      Layout.drawText(("Lv. %d Progress (%d%%)"):format(curLevel, math.floor(expProgress * 100)), rx + 24, progY, { font = "tiny", color = theme.textDim })
 
       -- Battle Attributes & Stat Performance Card
       local traitBoxY = expBoxY + expBoxH + 8
@@ -739,6 +756,12 @@ function SummaryRenderer.draw(game, state, w, h, theme)
 
       if curMoveId then
         local statColW = math.floor((rw - 60) / 4)
+        local tinyH = Layout.textHeight("tiny")
+        local headH = Layout.textHeight("headline")
+        local badgeH = tinyH + 6
+        local hdrY = inspY + 6
+        local valY = hdrY + tinyH + 3
+        local rowBottom = valY + math.max(headH, badgeH)
 
         if isContest then
           -- Contest Inspector
@@ -749,44 +772,48 @@ function SummaryRenderer.draw(game, state, w, h, theme)
           local effTag = cdef and cdef.effectTag or "CONTEST MOVE"
           local descText = cdef and cdef.desc or "A stylish contest performance."
 
-          Layout.drawText("CATEGORY", rx + 24, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawCard(rx + 24, inspY + 20, 72, 20, {
+          Layout.drawText("CATEGORY", rx + 24, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawCard(rx + 24, valY, 72, badgeH, {
             color = catDef.bg,
             borderColor = catDef.border,
             borderWidth = 1,
             radius = 4,
           })
-          Layout.drawText(catDef.name, rx + 28, inspY + 22, { font = "tiny", color = catDef.color, bold = true })
+          Layout.drawText(catDef.name, rx + 28, valY + math.floor((badgeH - tinyH) / 2), { font = "tiny", color = catDef.color, bold = true })
 
-          Layout.drawText("APPEAL", rx + 24 + statColW, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawHeartsMeter(rx + 24 + statColW, inspY + 23, cdef and cdef.appeal or 4, 8, {
+          Layout.drawText("APPEAL", rx + 24 + statColW, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawHeartsMeter(rx + 24 + statColW, valY + 3, cdef and cdef.appeal or 4, 8, {
             size = 13,
             gap = 4,
             color = catDef.color,
             emptyColor = theme.borderStrong,
           })
 
-          Layout.drawText("JAM", rx + 24 + statColW * 2, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawText("JAM", rx + 24 + statColW * 2, hdrY, { font = "tiny", color = theme.textDim, bold = true })
           if cdef and cdef.jam and cdef.jam > 0 then
-            Layout.drawHeartsMeter(rx + 24 + statColW * 2, inspY + 23, cdef.jam, cdef.jam, {
+            Layout.drawHeartsMeter(rx + 24 + statColW * 2, valY + 3, cdef.jam, cdef.jam, {
               size = 13,
               gap = 4,
               color = { 0.95, 0.40, 0.35 },
               emptyColor = theme.borderStrong,
             })
           else
-            Layout.drawText("-", rx + 24 + statColW * 2, inspY + 20, { font = "headline", color = theme.textMuted, bold = true })
+            Layout.drawText("-", rx + 24 + statColW * 2, valY, { font = "headline", color = theme.textMuted, bold = true })
           end
 
-          Layout.drawText("TACTIC", rx + 24 + statColW * 3, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawBadge(rx + 24 + statColW * 3, inspY + 20, effTag, { kind = "accent", font = "tiny" })
+          local effW = Layout.textWidth(tostring(effTag):upper(), "tiny") + 16
+          local innerRight = rx + rw - 26
+          local tacticX = math.max(rx + 24 + statColW * 2 + 72, math.min(rx + 24 + statColW * 3, innerRight - effW))
+          Layout.drawText("TACTIC", tacticX, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawBadge(tacticX, valY, effTag, { kind = "accent", font = "tiny", height = badgeH })
 
-          Layout.drawSlot(rx + 22, inspY + 44, rw - 44, 1, { color = theme.border })
-          Layout.drawTextWrapped(descText, rx + 24, inspY + 50, rw - 48, { font = "body", color = theme.text })
+          local divY = rowBottom + 5
+          Layout.drawSlot(rx + 22, divY, rw - 44, 1, { color = theme.border })
+          Layout.drawTextWrapped(descText, rx + 24, divY + 6, rw - 48, { font = "body", color = theme.text })
 
-          if inspH >= 115 then
+          if inspH >= (divY - inspY) + 56 then
             local comboText = "CONTEST COMBO: Combines with other " .. catDef.name .. " moves to earn bonus appeal applause."
-            Layout.drawText(comboText, rx + 24, inspY + inspH - 20, { font = "tiny", color = theme.textDim })
+            Layout.drawText(comboText, rx + 24, inspY + inspH - tinyH - 6, { font = "tiny", color = theme.textDim })
           end
         else
           -- Battle Inspector
@@ -797,30 +824,37 @@ function SummaryRenderer.draw(game, state, w, h, theme)
           local effTag = MoveDatabase.getEffectTag(curMoveId, curMdef, game)
           local descText = MoveDatabase.getDescription(curMoveId, curMdef, game)
 
-          Layout.drawText("POWER", rx + 24, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawText(pwrStr, rx + 24, inspY + 20, { font = "headline", color = theme.heading, bold = true })
+          Layout.drawText("POWER", rx + 24, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawText(pwrStr, rx + 24, valY, { font = "headline", color = theme.heading, bold = true })
 
-          Layout.drawText("ACCURACY", rx + 24 + statColW, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawText(accStr, rx + 24 + statColW, inspY + 20, { font = "headline", color = theme.heading, bold = true })
+          Layout.drawText("ACCURACY", rx + 24 + statColW, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawText(accStr, rx + 24 + statColW, valY, { font = "headline", color = theme.heading, bold = true })
 
-          Layout.drawText("CLASS", rx + 24 + statColW * 2, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-          Layout.drawBadge(rx + 24 + statColW * 2, inspY + 20, category, { kind = catKind, font = "tiny" })
+          Layout.drawText("CLASS", rx + 24 + statColW * 2, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+          Layout.drawBadge(rx + 24 + statColW * 2, valY, category, { kind = catKind, font = "tiny", height = badgeH })
 
-          local effW = Layout.textWidth(effTag, "tiny") + 16
-          local availColW = (rw - 48) - statColW * 3
-          if effW <= availColW then
-            Layout.drawText("EFFECT", rx + 24 + statColW * 3, inspY + 7, { font = "tiny", color = theme.textDim, bold = true })
-            Layout.drawBadge(rx + 24 + statColW * 3, inspY + 20, effTag, { kind = "good", font = "tiny" })
+          local effW = Layout.textWidth(tostring(effTag):upper(), "tiny") + 16
+          local innerRight = rx + rw - 26
+          local classW = Layout.textWidth(tostring(category):upper(), "tiny") + 16
+          local minEffX = rx + 24 + statColW * 2 + math.max(classW, Layout.textWidth("CLASS", "tiny")) + 12
+          local effX = math.min(rx + 24 + statColW * 3, innerRight - effW)
+          if effX >= minEffX then
+            Layout.drawText("EFFECT", effX, hdrY, { font = "tiny", color = theme.textDim, bold = true })
+            Layout.drawBadge(effX, valY, effTag, { kind = "good", font = "tiny", height = badgeH })
 
-            Layout.drawSlot(rx + 22, inspY + 44, rw - 44, 1, { color = theme.border })
-            Layout.drawTextWrapped(descText, rx + 24, inspY + 50, rw - 48, { font = "body", color = theme.text })
+            local divY = rowBottom + 5
+            Layout.drawSlot(rx + 22, divY, rw - 44, 1, { color = theme.border })
+            Layout.drawTextWrapped(descText, rx + 24, divY + 6, rw - 48, { font = "body", color = theme.text })
           else
+            local effBadgeY = rowBottom + 5
+            local effLblY = effBadgeY + math.floor((badgeH - tinyH) / 2)
             local lblW = Layout.textWidth("EFFECT", "tiny") + 8
-            Layout.drawText("EFFECT", rx + 24, inspY + 42, { font = "tiny", color = theme.textDim, bold = true })
-            Layout.drawBadge(rx + 24 + lblW, inspY + 39, effTag, { kind = "good", font = "tiny" })
+            Layout.drawText("EFFECT", rx + 24, effLblY, { font = "tiny", color = theme.textDim, bold = true })
+            Layout.drawBadge(rx + 24 + lblW, effBadgeY, effTag, { kind = "good", font = "tiny", height = badgeH })
 
-            Layout.drawSlot(rx + 22, inspY + 62, rw - 44, 1, { color = theme.border })
-            Layout.drawTextWrapped(descText, rx + 24, inspY + 68, rw - 48, { font = "body", color = theme.text })
+            local divY = effBadgeY + badgeH + 5
+            Layout.drawSlot(rx + 22, divY, rw - 44, 1, { color = theme.border })
+            Layout.drawTextWrapped(descText, rx + 24, divY + 6, rw - 48, { font = "body", color = theme.text })
           end
         end
       else
@@ -1002,14 +1036,19 @@ function SummaryRenderer.draw(game, state, w, h, theme)
 
       -- Experience & Level Progress Card
       local expY = bodyY + 6 + #statRows * (statRowH + statGap) + 4
-      local expH = 64
+      local tinyH = Layout.textHeight("tiny")
+      local titleY = expY + 6
+      local valsY = titleY + tinyH + 2
+      local barY = valsY + tinyH + 4
+      local progY = barY + 8
+      local expH = math.max(64, (progY - expY) + tinyH + 6)
       Layout.drawSlot(8, expY, w - 16, expH, { color = theme.surfaceHigh, borderColor = theme.border, radius = 6 })
-      Layout.drawText("EXPERIENCE POINTS", 16, expY + 6, { font = "tiny", color = theme.textDim, bold = true })
-      Layout.drawText(("TOTAL: %d"):format(curExp), 16, expY + 22, { font = "tiny", color = theme.heading, bold = true })
+      Layout.drawText("EXPERIENCE POINTS", 16, titleY, { font = "tiny", color = theme.textDim, bold = true })
+      Layout.drawText(("TOTAL: %d"):format(curExp), 16, valsY, { font = "tiny", color = theme.heading, bold = true })
       local nextExpText = (curLevel >= 100) and "MAX LEVEL" or ("NEXT LV: %d"):format(expToNext)
-      Layout.drawText(nextExpText, w - 110, expY + 22, { font = "tiny", color = (curLevel >= 100) and theme.hpGreen or theme.accent, bold = true })
-      Layout.drawHealthBar(16, expY + 38, w - 32, 5, curExp - curLvlBaseExp, expDenominator, { color = theme.colors.accent or { 0.4, 0.6, 1.0 } })
-      Layout.drawText(("Lv. %d Progress (%d%%)"):format(curLevel, math.floor(expProgress * 100)), 16, expY + 47, { font = "tiny", color = theme.textDim })
+      Layout.drawText(nextExpText, 16, valsY, { font = "tiny", color = (curLevel >= 100) and theme.hpGreen or theme.accent, bold = true, align = "right", width = w - 32 })
+      Layout.drawHealthBar(16, barY, w - 32, 5, math.floor(expProgress * 1000), 1000, { color = theme.colors.accent or { 0.4, 0.6, 1.0 } })
+      Layout.drawText(("Lv. %d Progress (%d%%)"):format(curLevel, math.floor(expProgress * 100)), 16, progY, { font = "tiny", color = theme.textDim })
 
       -- Original Trainer & Met Origin Card
       local otY = expY + expH + 4
@@ -1201,20 +1240,27 @@ function SummaryRenderer.draw(game, state, w, h, theme)
           local descText = MoveDatabase.getDescription(curMoveId, curMdef, game)
 
           -- Row 1: Power & Accuracy
-          Layout.drawText("PWR: " .. pwrStr, 16, inspY + 6, { font = "tiny", color = theme.heading, bold = true })
-          Layout.drawText("ACC: " .. accStr, 16 + halfW, inspY + 6, { font = "tiny", color = theme.heading, bold = true })
+          local tinyH = Layout.textHeight("tiny")
+          local badgeH = math.max(18, tinyH + 4)
+          local r1Y = inspY + 6
+          local r2Y = r1Y + tinyH + 4
+          Layout.drawText("PWR: " .. pwrStr, 16, r1Y, { font = "tiny", color = theme.heading, bold = true })
+          Layout.drawText("ACC: " .. accStr, 16 + halfW, r1Y, { font = "tiny", color = theme.heading, bold = true })
 
           -- Row 2: Category Badge & Effect Badge
-          Layout.drawBadge(16, inspY + 24, category, { kind = catKind, font = "tiny", height = 18 })
+          Layout.drawBadge(16, r2Y, category, { kind = catKind, font = "tiny", height = badgeH })
           local effW = Layout.textWidth(effTag, "tiny") + 16
           if 16 + halfW + effW <= w - 16 then
-            Layout.drawBadge(16 + halfW, inspY + 24, effTag, { kind = "good", font = "tiny", height = 18 })
-            Layout.drawSlot(14, inspY + 46, w - 28, 1, { color = theme.border })
-            Layout.drawTextWrapped(descText, 16, inspY + 52, w - 32, { font = "caption", color = theme.text })
+            Layout.drawBadge(16 + halfW, r2Y, effTag, { kind = "good", font = "tiny", height = badgeH })
+            local divY = r2Y + badgeH + 4
+            Layout.drawSlot(14, divY, w - 28, 1, { color = theme.border })
+            Layout.drawTextWrapped(descText, 16, divY + 6, w - 32, { font = "caption", color = theme.text })
           else
-            Layout.drawBadge(16, inspY + 46, effTag, { kind = "good", font = "tiny", height = 18 })
-            Layout.drawSlot(14, inspY + 68, w - 28, 1, { color = theme.border })
-            Layout.drawTextWrapped(descText, 16, inspY + 74, w - 32, { font = "caption", color = theme.text })
+            local r3Y = r2Y + badgeH + 4
+            Layout.drawBadge(16, r3Y, effTag, { kind = "good", font = "tiny", height = badgeH })
+            local divY = r3Y + badgeH + 4
+            Layout.drawSlot(14, divY, w - 28, 1, { color = theme.border })
+            Layout.drawTextWrapped(descText, 16, divY + 6, w - 32, { font = "caption", color = theme.text })
           end
         end
       else

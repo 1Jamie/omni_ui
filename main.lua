@@ -567,6 +567,7 @@ local function attachBagControls(state, game)
   local function showPocket(pocketId)
     state.__omniPocketView = true
     state.__omniPocketItems = rebuildPocketItems(pocketId)
+    state.items = state.__omniPocketItems
   end
 
   local function setPocket(delta)
@@ -619,9 +620,19 @@ local function attachBagControls(state, game)
         return
       end
     end
+    if self.__omniPocketView and self.__omniPocketItems then
+      self.items = self.__omniPocketItems
+    end
     if baseUpdate then baseUpdate(self, dt) end
     if self.__omniPocketView and self.pockets and self.pockets[self.__pocketIndex or 1] then
       self.__omniPocketItems = rebuildPocketItems(self.pockets[self.__pocketIndex or 1].id)
+      self.items = self.__omniPocketItems
+      local count = #self.items
+      if count == 0 then
+        self.index = 1
+      elseif (self.index or 1) > count then
+        self.index = count
+      end
     end
     local items = (self.__omniPocketView and self.__omniPocketItems) or self.items or {}
     local curIdx = self.index or self.cursor or 1

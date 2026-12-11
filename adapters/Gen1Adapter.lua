@@ -122,6 +122,7 @@ function Gen1Adapter:updateBattleInfo(outCache)
     cache.player.shownStatus = pBattler.shownStatus
     cache.player.types = pBattler.curTypes or (pDef and pDef.types) or { "NORMAL" }
     cache.player.exp = pMon.exp or 0
+    cache.player.expRatio = BaseAdapter.calcExpRatio(pMon, pDef, data)
     cache.player.gender = nil
 
     -- Party Ball indicators

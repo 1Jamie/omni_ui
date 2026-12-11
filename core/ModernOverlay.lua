@@ -1108,10 +1108,13 @@ end
 function ModernOverlay.drawMenu(game, state, vw, vh, theme, subState, viewport)
   if not state or not state.items then return end
 
-  local ctx = Layout.getContext(vw, vh, viewport)
   local items = state.items or {}
   local numItems = #items
   if numItems == 0 then return end
+
+  local prevFontScale = Layout.getActiveFontScale and Layout.getActiveFontScale() or 1.0
+  local ctx = Layout.getContext(vw, vh, viewport)
+  if Layout.setActiveContext then Layout.setActiveContext(ctx) end
 
   local curIdx = state.index or state.cursor or 1
   local title = state.title and tostring(state.title):upper()
@@ -1353,6 +1356,9 @@ function ModernOverlay.drawMenu(game, state, vw, vh, theme, subState, viewport)
     align = "center",
     width = mw - padX * 2,
   })
+  if Layout.setActiveContext then
+    Layout.setActiveContext({ fontScale = prevFontScale })
+  end
 end
 
 -- Checks if a state is supported by the modern overlay
@@ -2114,12 +2120,19 @@ function ModernOverlay.getActiveScreen(game)
     local b = game.boot
     local bPhase = b.phase
     if bPhase == "menu" or bPhase == "main_menu" then
-      if b.custom and b.custom.menu then
-        local k, extra = ModernOverlay.isSupported(b.custom.menu)
-        return k or "main_menu", b.custom.menu, extra, nil
-      else
-        local k, extra = ModernOverlay.isSupported(b)
-        return k or "main_menu", b, extra, nil
+      local Stack = package.loaded["src.ui.game3.stack"]
+      local layers = (Stack and Stack._layers) or {}
+      if #layers == 0 then
+        if b.custom and b.custom.menu then
+          if b.custom.menu.state == "options" and b.custom.menu.options then
+            return "options", b.custom.menu.options, nil, nil
+          end
+          local k, extra = ModernOverlay.isSupported(b.custom.menu)
+          return k or "main_menu", b.custom.menu, extra, nil
+        else
+          local k, extra = ModernOverlay.isSupported(b)
+          return k or "main_menu", b, extra, nil
+        end
       end
     elseif bPhase == "oak" or bPhase == "new_game" or (b.custom and b.custom.newGame) or b.newGame then
       local speech = (b.custom and b.custom.newGame) or b.newGame
@@ -2237,8 +2250,12 @@ function ModernOverlay.getActiveScreen(game)
       local k, extra = ModernOverlay.isSupported(b.custom.combo)
       if k then return k, b.custom.combo, extra, nil end
     end
-    -- During intro, copyright, title, title_cry, title_restart, pass-through so native opening video & title screen play seamlessly
-    return nil
+    local Stack = package.loaded["src.ui.game3.stack"]
+    local layers = (Stack and Stack._layers) or {}
+    if #layers == 0 then
+      -- During intro, copyright, title, title_cry, title_restart, pass-through so native opening video & title screen play seamlessly
+      return nil
+    end
   end
 
   -- 3. Gen 3 Modal UI Stack (src.ui.game3.stack)
@@ -2699,7 +2716,9 @@ function ModernOverlay.draw(game, viewport)
     hasExitDialog = true
   end
 
+  local prevFontScale = Layout.getActiveFontScale and Layout.getActiveFontScale() or 1.0
   local ctx = Layout.getContext(vw, vh, viewport)
+  if Layout.setActiveContext then Layout.setActiveContext(ctx) end
 
   -- Translucent Overworld Darkening Backdrop:
   -- Overlay screens apply directional wave shader (start_menu / save) or uniform backdrop dimming,
@@ -3025,6 +3044,10 @@ function ModernOverlay.draw(game, viewport)
 
   if kind ~= "stat_box" then
     ModernOverlay.drawGen3StatGrowth(game, vw, vh, theme, viewport)
+  end
+
+  if Layout.setActiveContext then
+    Layout.setActiveContext({ fontScale = prevFontScale })
   end
 end
 

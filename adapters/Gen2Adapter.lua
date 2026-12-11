@@ -772,7 +772,7 @@ function Gen2Adapter:updateBattleInfo(outCache)
     cache.player.active = true
     cache.player.species = pSpecies
     cache.player.name = (pBattler and pBattler.name) or pMon.nickname or (pDef and pDef.name) or pSpecies
-    cache.player.level = pMon.level or 1
+    cache.player.level = (screen and screen.shownLevel) or pMon.level or 1
     cache.player.maxHp = (pBattler and pBattler.maxHP) or (pMon.stats and pMon.stats.hp) or pMon.maxHp or pMon.hp or 1
     cache.player.shownHp = math.max(0, math.floor((screen and screen.shownHp and screen.shownHp.player) or (pBattler and pBattler.shownHP) or pMon.hp or 0))
     cache.player.hp = pMon.hp or (pBattler and pBattler.hp) or 0
@@ -782,26 +782,27 @@ function Gen2Adapter:updateBattleInfo(outCache)
     cache.player.status = (rawStatus and rawStatus ~= 0 and rawStatus ~= "") and rawStatus or nil
     cache.player.shownStatus = cache.player.status
     cache.player.types = (pBattler and pBattler.curTypes) or (pDef and pDef.types) or { "NORMAL" }
-    cache.player.exp = pMon.exp or 0
+    local expVal = pMon.experience or pMon.exp or 0
+    cache.player.exp = expVal
     cache.player.gender = pMon.gender
     local rawItem = pMon.item or pMon.heldItem
     cache.player.heldItem = (rawItem and rawItem ~= 0 and rawItem ~= "") and rawItem or nil
     cache.player.isShiny = pMon.isShiny or false
 
     -- Calculate expRatio
-    if screen and screen.expPixels then
-      local okExp, px = pcall(screen.expPixels, screen, pMon, pMon.level or 1, pMon.exp or 0)
-      if okExp and px then
+    cache.player.expRatio = nil
+    cache.player.expAnimated = false
+    if screen and type(screen.shownExp) == "number" then
+      cache.player.expRatio = math.max(0, math.min(1, screen.shownExp / 64))
+      cache.player.expAnimated = true
+    elseif screen and screen.expPixels then
+      local okExp, px = pcall(screen.expPixels, screen, pMon, cache.player.level, expVal)
+      if okExp and type(px) == "number" then
         cache.player.expRatio = math.max(0, math.min(1, px / 64))
       end
     end
     if not cache.player.expRatio then
-      local okExp, Exp = pcall(require, "src.battle.Experience")
-      if okExp and Exp and Exp.calcExpProgress and pDef and pDef.growthRate then
-        cache.player.expRatio = Exp.calcExpProgress(pDef.growthRate, pMon.level or 1, pMon.exp or 0)
-      else
-        cache.player.expRatio = 0.5
-      end
+      cache.player.expRatio = BaseAdapter.calcExpRatio(pMon, pDef, data)
     end
 
     local party = (self.game and self.game.save and self.game.save.party) or (model and model.party) or {}

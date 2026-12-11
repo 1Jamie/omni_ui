@@ -44,6 +44,37 @@ function BattleRenderer.tweenHp(id, target, maxHp, species)
   return st.hp
 end
 
+BattleRenderer._expTween = BattleRenderer._expTween or {}
+
+function BattleRenderer.tweenExp(id, targetRatio, level, species)
+  targetRatio = math.max(0, math.min(1, tonumber(targetRatio) or 0))
+  level = tonumber(level) or 1
+  species = tostring(species or "")
+  local now = (love and love.timer and love.timer.getTime and love.timer.getTime()) or os.clock()
+  local st = BattleRenderer._expTween[id]
+  if not st or st.species ~= species or level < st.level then
+    BattleRenderer._expTween[id] = { ratio = targetRatio, level = level, species = species, t = now }
+    return targetRatio
+  end
+  local dt = math.max(0, math.min(0.05, now - (st.t or now)))
+  st.t = now
+  local step = 1.8 * dt
+  if level > st.level then
+    st.ratio = math.min(1, st.ratio + step)
+    if st.ratio >= 0.995 and targetRatio < 0.995 then
+      st.level = level
+      st.ratio = 0
+    end
+    return st.ratio
+  end
+  if targetRatio >= st.ratio then
+    st.ratio = math.min(targetRatio, st.ratio + step)
+  else
+    st.ratio = targetRatio
+  end
+  return st.ratio
+end
+
 function BattleRenderer.drawPartyBalls(x, y, balls, theme)
   balls = balls or {}
   for i = 1, 6 do
@@ -496,8 +527,9 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme, opts)
     Layout.drawText(hpStr, x + 12, y + 32, { font = "tiny", color = theme.colors.heading, bold = true })
     BattleRenderer.drawPartyBalls(x + w - 12 - 68, y + 34, player.partyBalls, theme)
 
-    local expRatio = player.expRatio or 0.5
-    Layout.drawProgressBar(x + 12, y + h - 7, w - 24, 3, math.floor(expRatio * 100), 100, {
+    local expRatio = player.expAnimated and (player.expRatio or 0)
+      or BattleRenderer.tweenExp(tweenId, player.expRatio or 0, player.level or 1, player.species or player.name)
+    Layout.drawProgressBar(x + 12, y + h - 7, w - 24, 3, expRatio * 1000, 1000, {
       color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
       radius = 2,
     })
@@ -554,8 +586,9 @@ function BattleRenderer.drawPlayerHud(game, player, x, y, w, h, theme, opts)
 
     -- EXP Progress Bar
     local expY = barY + (compactHud and 22 or 25)
-    local expRatio = player.expRatio or 0.5
-    Layout.drawProgressBar(x + 14, expY, barW, 3, math.floor(expRatio * 100), 100, {
+    local expRatio = player.expAnimated and (player.expRatio or 0)
+      or BattleRenderer.tweenExp(tweenId, player.expRatio or 0, player.level or 1, player.species or player.name)
+    Layout.drawProgressBar(x + 14, expY, barW, 3, expRatio * 1000, 1000, {
       color = theme.colors.sapphire or theme.colors.expBlue or theme.colors.accent,
       radius = 2,
     })
