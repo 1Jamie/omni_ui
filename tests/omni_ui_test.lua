@@ -1803,6 +1803,26 @@ for _, themeId in ipairs(testThemes) do
     local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
     T.eq(MoveDatabase.getDescription("TACKLE", { description = "A full-body charge<NEXT>attack." }), "A full-body charge attack.", "MoveDatabase preserves space across Gen 1/2 <NEXT> line-break tokens")
     T.eq(Layout.cleanText("A full-body charge<NEXT>attack."), "A full-body charge\nattack.", "Layout.cleanText converts <NEXT> to newline instead of concatenating words")
+
+    -- Issue #4: Gen 3 mod.ui.push stand-in game.stack (no .states) must not block Gen 3 StartMenu
+    local StartMenu = require("src.ui.game3.start_menu")
+    local prevStartOpen = StartMenu.open
+    StartMenu.open = true
+    local gen3StandInGame = { phase = "field", stack = { top = function() return nil end } }
+    local kStandIn, stStandIn = ModernOverlay.getActiveScreen(gen3StandInGame)
+    T.eq(kStandIn, "start_menu", "getActiveScreen ignores Gen 3 mod_ui stand-in game.stack without .states")
+    T.eq(stStandIn, StartMenu, "getActiveScreen resolves Gen 3 StartMenu after mod.ui.push")
+    StartMenu.open = prevStartOpen
+
+    -- Issue #4: Gen 3 field Message.draw is suppressed while overlay is active, battle frame left alone
+    local Message = require("src.ui.game3.message")
+    ModernOverlay.ensureGen3Hooks({ get = function() return true end })
+    T.eq(Message.__omniHooked, true, "src.ui.game3.message.draw is wrapped by ensureGen3Hooks")
+    local prevCurGame = ModernOverlay.currentGame
+    ModernOverlay.currentGame = { isGame3 = true, generation = 3, phase = "field" }
+    local okMsgDraw = pcall(Message.draw)
+    ModernOverlay.currentGame = prevCurGame
+    T.eq(okMsgDraw, true, "Wrapped src.ui.game3.message.draw suppresses field dialogue cleanly")
   end
 end
 
@@ -10267,6 +10287,26 @@ do
     local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
     T.eq(MoveDatabase.getDescription("TACKLE", { description = "A full-body charge<NEXT>attack." }), "A full-body charge attack.", "MoveDatabase preserves space across Gen 1/2 <NEXT> line-break tokens")
     T.eq(Layout.cleanText("A full-body charge<NEXT>attack."), "A full-body charge\nattack.", "Layout.cleanText converts <NEXT> to newline instead of concatenating words")
+
+    -- Issue #4: Gen 3 mod.ui.push stand-in game.stack (no .states) must not block Gen 3 StartMenu
+    local StartMenu = require("src.ui.game3.start_menu")
+    local prevStartOpen = StartMenu.open
+    StartMenu.open = true
+    local gen3StandInGame = { phase = "field", stack = { top = function() return nil end } }
+    local kStandIn, stStandIn = ModernOverlay.getActiveScreen(gen3StandInGame)
+    T.eq(kStandIn, "start_menu", "getActiveScreen ignores Gen 3 mod_ui stand-in game.stack without .states")
+    T.eq(stStandIn, StartMenu, "getActiveScreen resolves Gen 3 StartMenu after mod.ui.push")
+    StartMenu.open = prevStartOpen
+
+    -- Issue #4: Gen 3 field Message.draw is suppressed while overlay is active, battle frame left alone
+    local Message = require("src.ui.game3.message")
+    ModernOverlay.ensureGen3Hooks({ get = function() return true end })
+    T.eq(Message.__omniHooked, true, "src.ui.game3.message.draw is wrapped by ensureGen3Hooks")
+    local prevCurGame = ModernOverlay.currentGame
+    ModernOverlay.currentGame = { isGame3 = true, generation = 3, phase = "field" }
+    local okMsgDraw = pcall(Message.draw)
+    ModernOverlay.currentGame = prevCurGame
+    T.eq(okMsgDraw, true, "Wrapped src.ui.game3.message.draw suppresses field dialogue cleanly")
   end
 end
 

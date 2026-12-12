@@ -183,6 +183,19 @@ function ModernOverlay.ensureGen3Hooks(options)
     berry_pouch = true,
   }
 
+  local Message = package.loaded["src.ui.game3.message"]
+  if Message and not Message.__omniHooked and type(Message.draw) == "function" then
+    Message.__omniHooked = true
+    local origMsgDraw = Message.draw
+    Message.draw = function(...)
+      local frameKind = Message.frameKind and Message.frameKind() or Message._frame or "dialogue"
+      if frameKind ~= "battle" and (not ModernOverlay.options or ModernOverlay.options:get("overlay") ~= false) then
+        return
+      end
+      return origMsgDraw(...)
+    end
+  end
+
   if G3Stack and not G3Stack.__omniHooked then
     G3Stack.__omniHooked = true
 
@@ -2035,7 +2048,7 @@ end
 function ModernOverlay.getActiveScreen(game)
   if game then ModernOverlay.currentGame = game end
   -- 1. Gen 1 / Gen 2 Game (game.stack)
-  if game and game.stack and game.stack.top then
+  if game and game.stack and game.stack.top and type(game.stack.states) == "table" then
     local states = game.stack.states or {}
 
     -- Check if there is an active save screen on the stack
