@@ -161,6 +161,108 @@ local function getContactInfo(session, c)
   return desc, name, isRematch
 end
 
+local function drawCommunicatorCard(x, y, w, h, theme, opts)
+  opts = opts or {}
+  local colors = theme.colors or theme
+  Layout.drawSlot(x, y, w, h, {
+    color = theme.surfaceHigh or colors.surfaceHigh or theme.surface or colors.surface,
+    borderColor = opts.borderColor or theme.borderStrong or colors.borderStrong or theme.border or colors.border,
+    borderWidth = opts.borderWidth or 1.5,
+    radius = opts.radius or 6,
+  })
+  Layout.drawText(opts.title or "MATCH CALL COMMUNICATOR", x + 12, y + 12, {
+    font = "caption",
+    color = (colors and colors.accent) or theme.accent,
+    bold = true,
+  })
+  if opts.badgeText then
+    local badgeW = math.max(58, Layout.textWidth(opts.badgeText, "tiny") + 14)
+    Layout.drawBadge(x + w - badgeW - 12, y + 9, opts.badgeText, {
+      kind = opts.badgeKind or "good",
+      font = "tiny",
+      width = badgeW,
+      height = 18,
+      radius = 4,
+    })
+  end
+  local textY = y + (opts.textOffsetY or 40)
+  Layout.drawTextWrapped(opts.text or "", x + 12, textY, w - 24, {
+    font = opts.font or "body",
+    color = opts.textColor or theme.heading or colors.heading,
+  })
+end
+
+function PokenavRenderer.drawCallWindow(game, state, vw, vh, theme, subState, viewport)
+  local okCW, CallWindow = pcall(require, "src.ui.game3.rse.pokenav.call_window")
+  local s = (state and state._s) or (okCW and CallWindow and CallWindow.active and CallWindow.active()) or state
+  if not s or (type(s.state) == "number" and s.state < 2) then return end
+
+  local ctx = Layout.getContext(vw, vh, viewport)
+  local isCompact = ctx.isCompact or ctx.isUltraCompact
+  local colors = theme.colors or theme
+
+  local marginX = isCompact and 10 or 20
+  local marginBottom = isCompact and 12 or 24
+  local maxW = (theme.layout and theme.layout.dialogue and theme.layout.dialogue.maxWidth) or 680
+  local cardW = math.min(maxW, math.max(240, vw - marginX * 2))
+  local cardH = isCompact and 88 or 104
+  local cardX = math.floor((vw - cardW) / 2)
+  local slidePx = math.floor((tonumber(s.offset) or 0) * (isCompact and 2.5 or 3.5))
+  local cardY = vh - marginBottom - cardH + slidePx
+
+  local rawText = ""
+  local printer = s.printer
+  local isPrinting = false
+  if printer then
+    if type(printer.isActive) == "function" then
+      local okA, act = pcall(printer.isActive, printer)
+      isPrinting = okA and act == true
+    else
+      isPrinting = printer.active == true
+    end
+    if type(printer.lines) == "table" and #printer.lines > 0 then
+      local parts = {}
+      for i = 1, #printer.lines do
+        local line = tostring(printer.lines[i] or "")
+        if line ~= "" then parts[#parts + 1] = line end
+      end
+      rawText = table.concat(parts, "\n")
+    end
+  end
+  if rawText == "" and s.state == 4 then
+    rawText = "..."
+  end
+  local displayText = Layout.cleanText(rawText)
+
+  local title = "MATCH CALL COMMUNICATOR"
+  if type(s.selected) == "table" and s.selected.name and s.selected.name ~= "" then
+    title = "CALL: " .. tostring(s.selected.name):upper()
+  end
+
+  local isMessagePhase = (s.state == 6)
+  local badgeText = "LIVE CALL"
+  local badgeKind = "good"
+  if isMessagePhase and not isPrinting then
+    badgeText = "A/B HANG UP"
+    badgeKind = "accent"
+  elseif s.state and s.state <= 5 then
+    badgeText = "RINGING"
+    badgeKind = "accent"
+  end
+
+  drawCommunicatorCard(cardX, cardY, cardW, cardH, theme, {
+    title = title,
+    text = displayText,
+    badgeText = badgeText,
+    badgeKind = badgeKind,
+    borderColor = (colors and colors.accent) or theme.borderStrong,
+    borderWidth = 2,
+    radius = isCompact and 8 or 10,
+    textOffsetY = isCompact and 32 or 36,
+    font = isCompact and "caption" or "body",
+  })
+end
+
 -- -----------------------------------------------------------------------------
 -- Card 2: Match Call & Trainer's Eyes
 -- -----------------------------------------------------------------------------
@@ -314,17 +416,16 @@ local function drawMatchCallCard(game, state, x, y, w, h, theme, isNarrow)
       -- Call Dialogue / Communication Window
       local msgSlotY = locSlotY + 64
       local msgSlotH = h - (msgSlotY - y) - 20
-      Layout.drawSlot(rightX + 20, msgSlotY, rightW - 40, msgSlotH, { color = theme.surfaceHigh, borderColor = theme.borderStrong, radius = 6 })
-      Layout.drawText("MATCH CALL COMMUNICATOR", rightX + 32, msgSlotY + 12, { font = "caption", color = theme.colors.accent, bold = true })
-
       if state.callActive then
-        local dialogText = state.callMessage or "Connecting to trainer radio signal..."
-        Layout.drawTextWrapped(dialogText, rightX + 32, msgSlotY + 40, rightW - 64, { font = "body", color = theme.heading })
+        drawCommunicatorCard(rightX + 20, msgSlotY, rightW - 40, msgSlotH, theme, {
+          text = state.callMessage or "Connecting to trainer radio signal...",
+          textColor = theme.heading,
+        })
       else
-        Layout.drawTextWrapped(
-          "Press [A] to initiate an outbound call. When trainers are ready for a rematch, their battle status and location will synchronize live with the PokéNav.",
-          rightX + 32, msgSlotY + 40, rightW - 64, { font = "body", color = theme.textDim }
-        )
+        drawCommunicatorCard(rightX + 20, msgSlotY, rightW - 40, msgSlotH, theme, {
+          text = "Press [A] to initiate an outbound call. When trainers are ready for a rematch, their battle status and location will synchronize live with the PokéNav.",
+          textColor = theme.textDim,
+        })
         local btnW = 140
         local btnH = 34
         local btnX = rightX + math.floor((rightW - btnW) / 2)

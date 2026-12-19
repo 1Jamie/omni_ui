@@ -106,6 +106,7 @@ ModernOverlay.drawGender = GenderRenderer.draw
 ModernOverlay.drawNamePick = NamingRenderer.drawNamePick
 ModernOverlay.drawBattleTower = BattleTowerRenderer.draw
 ModernOverlay.drawCallerBox = CallerBoxRenderer.draw
+ModernOverlay.drawPokenavCall = PokenavRenderer.drawCallWindow
 ModernOverlay.drawDexNav = ModernOverlay.drawMenu
 
 -- Native FRLG party icons live in the OAM pool. Omni skips PartyMenu.draw, but
@@ -163,6 +164,7 @@ function ModernOverlay.ensureGen3Hooks(options)
     rse_pokedex = true,
     rs_pokedex = true,
     rse_pokenav = true,
+    rse_match_call_window = true,
     rs_pokenav = true,
     pokenav = true,
     trainer = true,
@@ -1522,6 +1524,10 @@ function ModernOverlay.isSupported(state)
      or state == package.loaded["src.ui.game3.option_menu"] or state == package.loaded["src.ui.game3.rse.option_menu"] then
     return "options"
   end
+  if id == "rse_match_call_window"
+     or (package.loaded["src.ui.game3.rse.pokenav.call_window"] and (state == package.loaded["src.ui.game3.rse.pokenav.call_window"].Host or (package.loaded["src.ui.game3.rse.pokenav.call_window"].active and state == package.loaded["src.ui.game3.rse.pokenav.call_window"].active()))) then
+    return "pokenav_call"
+  end
   if id == "rse_pokenav" or id == "rs_pokenav" or id == "pokenav" or id == "Pokenav" or state.isPokenav
      or state.ID == "rse_pokenav" or state.ID == "rs_pokenav"
      or (state._matchCallList ~= nil or state.cardIndex ~= nil or state.condMonSel ~= nil)
@@ -2792,7 +2798,7 @@ function ModernOverlay.draw(game, viewport)
         love.graphics.rectangle("fill", dimX, 0, dimW, vh)
       end
     end
-  elseif kind == "dialogue" or kind == "menu" or kind == "clock_setup" or kind == "name_pick" then
+  elseif kind == "dialogue" or kind == "pokenav_call" or kind == "caller_box" or kind == "menu" or kind == "clock_setup" or kind == "name_pick" then
     -- Floating dialogue text boxes, menus, and intro cards render directly over the underlying scene with zero backdrop darkening
   elseif kind == "naming" then
     local bgCol = theme.bg or { 0.08, 0.09, 0.12, 1 }
@@ -2806,7 +2812,7 @@ function ModernOverlay.draw(game, viewport)
 
   -- Theme atmospheric background layer (holographic grids, scanlines, particle fields)
   -- Gated to full modal/browser screens so live overworld in start_menu/dialogue remains clean
-  if theme.drawBackground and type(theme.drawBackground) == "function" and kind ~= "start_menu" and kind ~= "dialogue" and kind ~= "menu" and kind ~= "save" and kind ~= "battle" and kind ~= "clock_setup" and kind ~= "gender_select" and kind ~= "name_pick" and kind ~= "dexnav" then
+  if theme.drawBackground and type(theme.drawBackground) == "function" and kind ~= "start_menu" and kind ~= "dialogue" and kind ~= "pokenav_call" and kind ~= "caller_box" and kind ~= "menu" and kind ~= "save" and kind ~= "battle" and kind ~= "clock_setup" and kind ~= "gender_select" and kind ~= "name_pick" and kind ~= "dexnav" then
     pcall(theme.drawBackground, theme, vw, vh, kind, expoVal)
   end
 
@@ -2857,9 +2863,27 @@ function ModernOverlay.draw(game, viewport)
         ModernOverlay.drawDialogue(game, subState, vw, vh, theme, nil, viewport)
       end
     elseif kind == "dialogue" then
+      local callerState = nil
+      local states = (game and game.stack and game.stack.states) or nil
+      if type(states) == "table" then
+        for i = #states, 1, -1 do
+          local s = states[i]
+          if s ~= activeState and ModernOverlay.isSupported(s) == "caller_box" then
+            callerState = s
+            break
+          end
+        end
+      end
+      if callerState then
+        ModernOverlay.drawCallerBox(game, callerState, vw, vh, theme, nil, viewport)
+      end
       local slideY = (rawP < 0.99) and math.floor((1 - expoVal) * 14) or 0
       if slideY ~= 0 then love.graphics.translate(0, slideY) end
       ModernOverlay.drawDialogue(game, activeState, vw, vh, theme, subState, viewport)
+    elseif kind == "caller_box" then
+      ModernOverlay.drawCallerBox(game, activeState, vw, vh, theme, subState, viewport)
+    elseif kind == "pokenav_call" then
+      ModernOverlay.drawPokenavCall(game, activeState, vw, vh, theme, subState, viewport)
     elseif kind == "stat_box" then
       if subState then
         local pk = ModernOverlay.isSupported(subState)
@@ -2987,8 +3011,6 @@ function ModernOverlay.draw(game, viewport)
         ModernOverlay.drawGender(game, activeState, cw, ch, theme, subState, viewport)
       elseif kind == "battle_tower" then
         ModernOverlay.drawBattleTower(game, activeState, cw, ch, theme, subState, viewport)
-      elseif kind == "caller_box" then
-        ModernOverlay.drawCallerBox(game, activeState, cw, ch, theme, subState, viewport)
       elseif kind == "starter_choose" then
         ModernOverlay.drawStarterChoose(game, activeState, cw, ch, theme, subState, viewport)
       elseif kind:find("^custom_") and extra and extra.draw and type(extra.draw) == "function" then

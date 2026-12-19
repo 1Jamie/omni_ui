@@ -105,9 +105,18 @@ function Layout.getContext(w, h, viewport)
     if ok and type(d) == "number" and d > 0 then dpiScale = d end
   end
 
+  local scale = 1.0
+  if isUltraCompact then
+    scale = 0.80
+  elseif isCompact then
+    scale = 0.90
+  elseif isLarge then
+    scale = 1.10
+  end
+
   local rawRatio = isPortrait and (vw / 420) or (math.min(vw, vh) / 600)
   local rawFontScale = (rawRatio >= 1.0)
-    and math.min(1.65, 1.0 + (rawRatio - 1.0) * 0.65)
+    and math.min(scale, 1.0 + (rawRatio - 1.0) * 0.65)
     or math.max(0.78, rawRatio)
   local fontScale = math.floor(rawFontScale * 20 + 0.5) / 20
 
@@ -118,15 +127,6 @@ function Layout.getContext(w, h, viewport)
     breakpoint = "sm"
   elseif isLarge or isUltrawide then
     breakpoint = "lg"
-  end
-
-  local scale = 1.0
-  if isUltraCompact then
-    scale = 0.80
-  elseif isCompact then
-    scale = 0.90
-  elseif isLarge then
-    scale = 1.10
   end
 
   local padding = isUltraCompact and 8 or (isCompact and 12 or 16)

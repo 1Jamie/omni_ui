@@ -1797,7 +1797,8 @@ for _, themeId in ipairs(testThemes) do
     local ctxFhd = Layout.getContext(1920, 1080)
     T.eq(ctxRef.fontScale, 1.0, "Reference 800x600 viewport uses fontScale=1.0")
     T.eq(ctxPort.fontScale < 1.0 and ctxPort.fontScale >= 0.78, true, "Compact 360x780 portrait scales font down smoothly")
-    T.eq(ctxFhd.fontScale > 1.3 and ctxFhd.fontScale <= 1.65, true, "1920x1080 display scales font up cleanly")
+    T.eq(ctxFhd.fontScale, ctxFhd.scale, "1920x1080 display caps fontScale to match ctx.scale")
+    T.eq(ctxFhd.fontScale <= 1.10, true, "1920x1080 display never overflows fixed Theme.layout boxes")
     Layout.setActiveContext(ctxRef)
 
     local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
@@ -1823,6 +1824,24 @@ for _, themeId in ipairs(testThemes) do
     local okMsgDraw = pcall(Message.draw)
     ModernOverlay.currentGame = prevCurGame
     T.eq(okMsgDraw, true, "Wrapped src.ui.game3.message.draw suppresses field dialogue cleanly")
+
+    -- Issue #5: Emerald incoming Match Call window resolves to pokenav_call and renders cleanly
+    local CallWindow = require("src.ui.game3.rse.pokenav.call_window")
+    local PokenavRenderer = require("mods.omni_ui.renderers.PokenavRenderer")
+    local cwKind = ModernOverlay.isSupported(CallWindow.Host, "rse_match_call_window")
+    T.eq(cwKind, "pokenav_call", "rse_match_call_window resolves to pokenav_call overlay")
+    local fakeCallState = {
+      state = 6,
+      offset = 0,
+      selected = { name = "ROXANNE" },
+      printer = {
+        lines = { "Hey there!", "Want a rematch?" },
+        active = false,
+        isActive = function() return false end,
+      },
+    }
+    local okCallDraw = pcall(PokenavRenderer.drawCallWindow, gen3StandInGame, fakeCallState, 800, 600, Theme.get(), nil, nil)
+    T.eq(okCallDraw, true, "PokenavRenderer.drawCallWindow renders incoming Emerald Match Call cleanly")
   end
 end
 
@@ -10281,7 +10300,8 @@ do
     local ctxFhd = Layout.getContext(1920, 1080)
     T.eq(ctxRef.fontScale, 1.0, "Reference 800x600 viewport uses fontScale=1.0")
     T.eq(ctxPort.fontScale < 1.0 and ctxPort.fontScale >= 0.78, true, "Compact 360x780 portrait scales font down smoothly")
-    T.eq(ctxFhd.fontScale > 1.3 and ctxFhd.fontScale <= 1.65, true, "1920x1080 display scales font up cleanly")
+    T.eq(ctxFhd.fontScale, ctxFhd.scale, "1920x1080 display caps fontScale to match ctx.scale")
+    T.eq(ctxFhd.fontScale <= 1.10, true, "1920x1080 display never overflows fixed Theme.layout boxes")
     Layout.setActiveContext(ctxRef)
 
     local MoveDatabase = require("mods.omni_ui.core.MoveDatabase")
@@ -10307,6 +10327,24 @@ do
     local okMsgDraw = pcall(Message.draw)
     ModernOverlay.currentGame = prevCurGame
     T.eq(okMsgDraw, true, "Wrapped src.ui.game3.message.draw suppresses field dialogue cleanly")
+
+    -- Issue #5: Emerald incoming Match Call window resolves to pokenav_call and renders cleanly
+    local CallWindow = require("src.ui.game3.rse.pokenav.call_window")
+    local PokenavRenderer = require("mods.omni_ui.renderers.PokenavRenderer")
+    local cwKind = ModernOverlay.isSupported(CallWindow.Host, "rse_match_call_window")
+    T.eq(cwKind, "pokenav_call", "rse_match_call_window resolves to pokenav_call overlay")
+    local fakeCallState = {
+      state = 6,
+      offset = 0,
+      selected = { name = "ROXANNE" },
+      printer = {
+        lines = { "Hey there!", "Want a rematch?" },
+        active = false,
+        isActive = function() return false end,
+      },
+    }
+    local okCallDraw = pcall(PokenavRenderer.drawCallWindow, gen3StandInGame, fakeCallState, 800, 600, Theme.get(), nil, nil)
+    T.eq(okCallDraw, true, "PokenavRenderer.drawCallWindow renders incoming Emerald Match Call cleanly")
   end
 end
 
